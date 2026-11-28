@@ -484,6 +484,9 @@ struct PlayerPage: View {
     }
     @State private var pendingOfflineSeek: Double?
     @State private var isPlaying = false
+    /// 「这一路正对着用户、正在出画」的持有凭证：短视频走 AVPlayer，直播走 VLC，
+    /// 两条链路都要能单独把自动锁屏关掉（之前只挂了 VLC 控制器，长视频看到一半照样会黑）。
+    @State private var idleToken = NSObject()
     /// 沉浸模式下唤出的临时控件是否可见
     @State private var cleanReveal = false
     @State private var cleanRevealTask: Task<Void, Never>?
@@ -715,7 +718,9 @@ struct PlayerPage: View {
             if seeking && !cleanScreen {
                 seekHUD
             }
-            if cleanScreen && cleanReveal && isActive && !showsVideoAboveComments {
+            if cleanScreen && isActive && !showsVideoAboveComments && (cleanReveal || !isPlaying) {
+                // 暂停时控件常驻：之前按完暂停 3 秒后控件自动收起，屏幕上一点提示都没有，
+                // 想恢复界面得靠猜「再点一下画面」。现在只要不是播放态，中间播放键和右上还原键一直在。
                 cleanControls
                     .zIndex(6)
             }
@@ -760,6 +765,7 @@ struct PlayerPage: View {
             life.generation += 1
             let generation = life.generation
             playbackIsActive = isActive
+            syncScreenAwake()
             // 同一条视频的播放器被 SwiftUI 重建（内屏开关侧栏评论）：接上旧实例的实时进度，不从头播
             if isActive, player == nil, vlc == nil, offlineContext?.inLibrary != true {
                 handoffPosition = DDNowPlaying.handoff(id, to: playbackID)
@@ -805,6 +811,9 @@ struct PlayerPage: View {
         }
         .onDisappear {
             releaseTouchpad()
+            // 页面走了就别再替它挡自动锁屏（Task 里做，避免在离屏那一帧碰 UIApplication）
+            let token = idleToken
+            Task { @MainActor in DDIdleTimer.shared.release(token) }
             if playbackIsActive { DYLiveModel.log("DDB13 disappear \(id.suffix(6)) at=\(String(format: "%.2f", DDNowPlaying.time))") }
             DDNowPlaying.release(playbackID, whilePlaying: playbackIsActive)
             playbackIsActive = false
@@ -871,11 +880,17 @@ struct PlayerPage: View {
             setup()
         }
         .onChange(of: cleanScreen) { _, clean in
-            // 进出沉浸都先把临时控件收回去
-            if !clean { hideCleanControls() }
+            // 进出沉浸都先把临时控件收回去；刚进沉浸先亮一下控件，让用户知道点哪能退出
+            if !clean {
+                hideCleanControls()
+            } else {
+                revealCleanControls()
+            }
             guard let p = player, vlc == nil else { return }
             bindSeamlessAudio(to: p, initialPos: p.currentTime().seconds, active: isActive, playing: isPlaying)
         }
+        .onChange(of: isPlaying) { _, _ in syncScreenAwake() }
+        .onChange(of: isActive) { _, _ in syncScreenAwake() }
         .onChange(of: autoPiP) { _, _ in
             guard let p = player, vlc == nil else { return }
             bindSeamlessAudio(to: p, initialPos: p.currentTime().seconds, active: isActive, playing: isPlaying)
@@ -1250,10 +1265,27 @@ struct PlayerPage: View {
     private func revealCleanControls() {
         withAnimation(.easeOut(duration: 0.16)) { cleanReveal = true }
         cleanRevealTask?.cancel()
+        cleanRevealTask = nil
+        // 暂停时不自动收起：这时候用户要的正是「还原」入口
+        guard isPlaying else { return }
         cleanRevealTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.22)) { cleanReveal = false }
+        }
+    }
+
+    /// 画面真的在给用户看的时候，把「别自动熄屏」这件事挂上；停播 / 离屏立刻还回去。
+    /// 短视频用 AVPlayer、直播用 VLC，都要走这里，否则长视频挂机照样会黑屏。
+    private func syncScreenAwake() {
+        let want = isActive && isPlaying && (player != nil || vlc != nil)
+        let token = idleToken
+        Task { @MainActor in
+            if want {
+                DDIdleTimer.shared.hold(token)
+            } else {
+                DDIdleTimer.shared.release(token)
+            }
         }
     }
 

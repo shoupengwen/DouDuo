@@ -195,6 +195,8 @@ struct DYFeedLivePage: View {
             }
             DYLiveModel.log("DDFEEDLIVE play room=\(live.roomID) warm=1 title=\(live.title.prefix(20))")
             Self.traceAudio(h.controller, room: live.roomID, tag: "warm")
+            // 这一路现在正对着用户：接管自动锁屏（划走时在 stop() 里还回去）
+            h.controller.keepsScreenAwake = true
             return
         }
         let sources = room.liveStreams
@@ -222,6 +224,7 @@ struct DYFeedLivePage: View {
         if shownAt == 0 { shownAt = CACurrentMediaTime() }
         DYLiveModel.log("DDFEEDLIVE play room=\(live.roomID) q=\(s.quality) flv=\(s.isFLV) title=\(live.title.prefix(20))")
         player.play(url: s.url, headers: DYMedia.liveHeaders, cachingMs: s.cacheMS)
+        player.keepsScreenAwake = true
         Self.traceAudio(player, room: live.roomID, tag: "cold")
     }
 
@@ -253,6 +256,9 @@ struct DYFeedLivePage: View {
         defer { let ms = Int((CACurrentMediaTime() - t0) * 1000); if ms > 8 { DYLiveModel.log("DDFEEDLIVE stop-main=\(ms)ms") } }
         started = false
         restoreTask?.cancel(); restoreTask = nil
+        // 这一路不再给用户看：把自动锁屏还回去
+        player.keepsScreenAwake = false
+        warm?.controller.keepsScreenAwake = false
         // 先静音、0.6 秒后再停播：别跟下一条视频开播撞在同一刻（见 DYFeedLiveWarm.stopDelay）
         if let w = warm { warm = nil; DYFeedLiveWarm.disposeLater(w); return }
         DYFeedLiveWarm.stopLater(player)
