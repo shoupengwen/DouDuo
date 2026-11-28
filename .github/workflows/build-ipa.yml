@@ -15,16 +15,19 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # 必须用装了 Xcode 27 的镜像：源码用到 iOS 27.1 才有的折叠屏接口
+    # （DeviceHinge / onHingeChange / GeometryProxy.reservedRegions / ContentBuilder），
+    # Xcode 26 的 SDK 里没有这些符号，编译会直接失败。
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: 选择 Xcode
         run: |
-          # runner 默认已是 Xcode 26.x；显式指定，避免镜像默认版本变化导致 iOS 26 SDK 缺失
-          ls -d /Applications/Xcode_26*.app 2>/dev/null || true
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          # 镜像里预装 27.0/27.1/27.2，取最高版（含 iOS 27.2 SDK）
+          ls -d /Applications/Xcode_27*.app 2>/dev/null || true
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)"
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos
 
