@@ -134,7 +134,8 @@ struct DYFeedLivePage: View {
                         .accessibilityIdentifier("douyin.feed.live.clean")
                     }
                     .padding(.trailing, 12)
-                    .padding(.bottom, max(insets.bottom, 12) + 96)
+                    // 抬高到「点击进入直播间」和左下文案之上，别压住它们
+                    .padding(.bottom, max(insets.bottom, 12) + 150)
                 }
             }
         }
