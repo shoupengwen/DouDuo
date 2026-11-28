@@ -44,6 +44,9 @@ struct DYFeedLivePage: View {
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
+    /// 推荐流 / 直播频道里的沉浸：由外层 feed 统一管理，和短视频共用同一个开关
+    @Environment(\.duoCleanScreen) private var cleanScreen
+    @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -106,11 +109,46 @@ struct DYFeedLivePage: View {
                 .padding(.trailing, 80)
             }
             .padding(.bottom, max(insets.bottom, 12) + 28)
+            // 沉浸：直播卡上的「点击进入直播间」、主播名、标题一起收起来，只留画面
+            .opacity(cleanScreen ? 0 : 1)
+            .allowsHitTesting(!cleanScreen)
+            .animation(.easeInOut(duration: 0.2), value: cleanScreen)
+            // 清屏入口：只在当前这一条、且还没清屏时出现；清屏后点画面任意处恢复
+            if isCurrent, !cleanScreen {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
+                        } label: {
+                            Image(systemName: "eye.slash")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(fg)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .ddMediaGlassCircle()
+                        .accessibilityLabel("清屏")
+                        .accessibilityIdentifier("douyin.feed.live.clean")
+                    }
+                    .padding(.trailing, 12)
+                    .padding(.bottom, max(insets.bottom, 12) + 96)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .contentShape(Rectangle())
-        .onTapGesture { enter() }
+        // 清屏时点任意处先恢复界面；平时才是进直播间
+        .onTapGesture {
+            if cleanScreen {
+                withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
+            } else {
+                enter()
+            }
+        }
         .ignoresSafeArea()
         .onAppear { if isCurrent { start() } }
         .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }

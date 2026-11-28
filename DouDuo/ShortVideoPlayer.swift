@@ -1237,27 +1237,30 @@ struct PlayerPage: View {
             .accessibilityIdentifier("douyin.clean.play")
 
             VStack {
-                HStack {
-                    Spacer(minLength: 0)
-                    Button {
-                        hideCleanControls()
-                        toggleCleanScreen?()
-                    } label: {
-                        Image(systemName: "eye")
-                            .font(.system(size: 17 * ui, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .ddMediaGlassCircle()
-                    .accessibilityLabel("退出沉浸")
-                    .accessibilityIdentifier("douyin.clean.exit")
-                }
                 Spacer(minLength: 0)
+                // 退出键放底部居中：这台机器的前摄在右上角，原来贴右上角会压住挖孔；
+                // 放底部也顺手——单手拇指够得着，不用去够屏幕顶边。
+                Button {
+                    hideCleanControls()
+                    toggleCleanScreen?()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye")
+                            .font(.system(size: 14 * ui, weight: .semibold))
+                        Text("退出沉浸")
+                            .font(.system(size: 14 * ui, weight: .medium))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16 * ui)
+                    .frame(height: 40 * ui)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .ddMediaGlassCapsule()
+                .accessibilityLabel("退出沉浸")
+                .accessibilityIdentifier("douyin.clean.exit")
+                .padding(.bottom, 64 * ui)
             }
-            .padding(.top, topInset + 12)
-            .padding(.trailing, 14)
         }
         .transition(.opacity)
     }

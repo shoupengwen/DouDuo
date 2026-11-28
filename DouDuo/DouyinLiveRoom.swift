@@ -2449,6 +2449,8 @@ private struct DYLiveRoomPage: View {
     var onAuthor: (DYAweme.Author) -> Void = { _ in }
     @State private var followBusy = false
     @State private var followMsg: String?
+    /// 清屏刚进入时提示一下「点哪恢复」，2.5 秒后自己淡掉
+    @State private var cleanHintVisible = false
     private var foreground: Color { theme.media.onMedia.color(for: scheme) }
     private var ownerFollowed: Bool {
         guard let author = room.ownerAuthor else { return false }
@@ -2514,7 +2516,26 @@ private struct DYLiveRoomPage: View {
                 } else if model.clean {
                     // 清屏：界面上什么都不留（官方同款），点任意处或左滑恢复，再右滑退出
                     Button { withAnimation(.easeInOut(duration: 0.2)) { model.clean = false } } label: {
-                        Color.clear.contentShape(Rectangle())
+                        ZStack {
+                            Color.clear.contentShape(Rectangle())
+                            VStack {
+                                Spacer()
+                                Text("轻点画面恢复界面")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .padding(.horizontal, 14).padding(.vertical, 8)
+                                    .background(Capsule().fill(.black.opacity(0.35)))
+                                    .themeShadow(.mediaLabel)
+                                    .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 40)
+                                    .opacity(cleanHintVisible ? 1 : 0)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .task {
+                            cleanHintVisible = true
+                            try? await Task.sleep(for: .seconds(2.5))
+                            withAnimation(.easeOut(duration: 0.35)) { cleanHintVisible = false }
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("恢复直播间界面")
@@ -2627,11 +2648,14 @@ private struct DYLiveRoomPage: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 28)
                     .overlay(alignment: .topTrailing) {
-                        // 预览也一直有铺满按钮；右边距让开外屏右侧的时间 / 信号和摄像头
+                        // 预览也一直有铺满 / 清屏按钮；右边距让开外屏右侧的时间 / 信号和摄像头
                         if isCurrent {
-                            fillButton
-                                .padding(.top, topInset)
-                                .padding(.trailing, hSize == .compact ? 82 : 18)
+                            HStack(spacing: 2) {
+                                cleanButton
+                                fillButton
+                            }
+                            .padding(.top, topInset)
+                            .padding(.trailing, hSize == .compact ? 82 : 18)
                         }
                     }
                 }
@@ -2716,6 +2740,7 @@ private struct DYLiveRoomPage: View {
                 }
             }
             fillButton
+            cleanButton
             // 退出直播间：官方同款右上角小 ×（外屏右边距让开摄像头）
             if showsClose {
                 closeX(action: model.leaveRoom, id: "live.room.close")
@@ -2762,8 +2787,7 @@ private struct DYLiveRoomPage: View {
     }
 
     /// 铺满 / 还原（预览和进房都一直显示）：画面和屏幕同方向时裁剪铺满（横对横、竖对竖）；方向不同点了画面不变
-    private var fillButton: some View {
-        Button { withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() } } label: {
+    private var fillButton: some View {        Button { withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() } } label: {
             Image(systemName: model.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(theme.media.onMedia.color(for: scheme))
@@ -2775,6 +2799,23 @@ private struct DYLiveRoomPage: View {
         .buttonStyle(.plain)
         .accessibilityLabel(model.fillScreen ? "还原画面" : "铺满全屏")
         .accessibilityIdentifier("live.room.fill")
+    }
+
+    /// 清屏：进直播间后直接把顶栏 / 聊天 / 底部按钮全收起来，只留画面。
+    /// 之前在「更多」菜单里，藏得太深；这里和铺满按钮并排放一颗。
+    private var cleanButton: some View {
+        Button { withAnimation(.easeInOut(duration: 0.2)) { model.clean = true } } label: {
+            Image(systemName: "eye.slash")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(theme.media.onMedia.color(for: scheme))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(.black.opacity(0.28)))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("清屏")
+        .accessibilityIdentifier("live.room.clean")
     }
 
     /// 退出直播间：官方直播间同款的小 × 圆钮（不再是「返回」胶囊）
