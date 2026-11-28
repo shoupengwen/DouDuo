@@ -232,6 +232,8 @@ final class DYLiveModel: ObservableObject {
 
     func activate() {
         visible = true
+        // 直播页面挂上来了：一路画面正对着用户，从现在起不让系统自动息屏（停播时由控制器自己还回去）
+        vlc.keepsScreenAwake = true
         if interruptionObserver == nil {
             interruptionObserver = NotificationCenter.default.addObserver(
                 forName: AVAudioSession.interruptionNotification,
@@ -252,6 +254,7 @@ final class DYLiveModel: ObservableObject {
     }
     func deactivate() {
         visible = false
+        vlc.keepsScreenAwake = false
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
             self.interruptionObserver = nil
@@ -601,6 +604,8 @@ final class DYLiveModel: ObservableObject {
         DYFeedLiveWarm.stopLater(old)
         w.view.removeFromSuperview()
         vlc = w.controller
+        // 接手的这一只在预热时是静音藏着的，现在成了正对着用户的画面：常亮跟着页面一起转过来
+        vlc.keepsScreenAwake = visible
         videoView = w.view
         bind(vlc)
         loadedRoom = room.id

@@ -1,0 +1,89 @@
+name: Build unsigned IPA
+
+# 在 GitHub 的 macOS runner 上编出未签名 IPA，下载后用 Impactor / 一键签自己签名安装。
+# 公开仓库的 macOS 分钟免费；私有仓库会按 10 倍系数扣免费额度（2000 分钟/月 → 实际约 200 分钟）。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        run: |
+          # runner 默认已是 Xcode 26.x；显式指定，避免镜像默认版本变化导致 iOS 26 SDK 缺失
+          ls -d /Applications/Xcode_26*.app 2>/dev/null || true
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      - name: 缓存 VLCKit（约 1GB，不进 git）
+        id: vlckit-cache
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}
+
+      - name: 下载 VLCKit
+        if: steps.vlckit-cache.outputs.cache-hit != 'true'
+        run: ./scripts/fetch-vlckit.sh
+
+      - name: 编译（关闭签名）
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DouDuo.xcodeproj \
+            -scheme DouDuo \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build | xcbeautify
+
+      - name: 打包未签名 IPA
+        id: pack
+        run: |
+          set -euo pipefail
+          APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
+          test -n "$APP" || { echo "找不到 .app"; exit 1; }
+          VER="$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}' | tr -d '"')"
+          IPA="DouDuo-${VER}-unsigned.ipa"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          rm -rf out/Payload/*.app/_CodeSignature
+          ( cd out && zip -qry "../$IPA" Payload )
+          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
+          {
+            echo "### 构建完成"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 版本 | ${VER} |"
+            echo "| 文件 | ${IPA} |"
+            echo "| 大小 | $(du -h "$IPA" | cut -f1) |"
+            echo "| SHA-256 | \`$(shasum -a 256 "$IPA" | awk '{print $1}')\` |"
+            echo "| commit | \`${GITHUB_SHA:0:7}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouDuo-unsigned-ipa
+          path: ${{ steps.pack.outputs.ipa }}
+          if-no-files-found: error
+          retention-days: 14

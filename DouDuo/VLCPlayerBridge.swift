@@ -87,8 +87,31 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
     private(set) var mediaPlayer: VLCMediaPlayer!
     @Published var current: Double = 0
     @Published var duration: Double = 0
-    @Published var isPlaying = false
+    @Published var isPlaying = false {
+        didSet {
+            guard isPlaying != oldValue else { return }
+            syncIdleTimer()
+        }
+    }
     @Published var videoSize: CGSize = .zero
+
+    /// 这一路是不是「正在给用户看」。默认关：预加载的下一间、预热卡也一直在播，
+    /// 但它们不该让屏幕常亮。由页面在真正挂到窗口上时打开（见 DouyinLiveRoom.activate）。
+    var keepsScreenAwake = false {
+        didSet {
+            guard keepsScreenAwake != oldValue else { return }
+            syncIdleTimer()
+        }
+    }
+
+    /// 播放中且页面声明要常亮时才持有自动锁屏开关；其余情况立刻还回去。
+    private func syncIdleTimer() {
+        if isPlaying && keepsScreenAwake {
+            DDIdleTimer.shared.hold(self)
+        } else {
+            DDIdleTimer.shared.release(self)
+        }
+    }
 
     var onProgress: ((Double) -> Void)?
     var onVideoSize: ((CGSize) -> Void)?
@@ -128,6 +151,10 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
     /// 音频输出 flush 卡住时这一下永远不返回——放在主线程就是整个 App 卡死，10 秒后被系统看门狗杀掉
     /// VLC 线程停在 input_Close / ca_Flush）。所以最后一次释放必须交给后台线程，跟 installFreshPlayer 换代时一样。
     deinit {
+        // 这一只可能还在 DDIdleTimer 的持有集合里（页面没来得及关开关就被释放），
+        // deinit 不在主线程上，交回主线程摘掉，否则会一直常亮。
+        let idleID = ObjectIdentifier(self)
+        Task { @MainActor in DDIdleTimer.shared.release(id: idleID) }
         guard let player = mediaPlayer else { return }
         // ⚠️ activePlayer 里还有一份强引用：不先清掉，控制器的成员在 deinit 之后（主线程）才释放，
         // 后台那份先放完时，最后一次释放就落在 activePlayer 上 → 主线程 libvlc_media_player_destroy 卡死
