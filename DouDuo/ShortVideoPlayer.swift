@@ -395,6 +395,8 @@ struct PlayerPage: View {
     }
     @Environment(\.dyOfflineVideoPlayback) private var offlineVideoContext
     @Environment(\.duoCleanScreen) private var cleanScreen
+    /// 沉浸状态下点一下画面，临时唤出暂停 / 退出两颗按钮；几秒后自己收回去。
+    @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
     @Environment(\.duoContentInsets) private var chromeInsets
     @Environment(\.ddCoverLevel) private var coverLevel
     let id: String
@@ -482,6 +484,9 @@ struct PlayerPage: View {
     }
     @State private var pendingOfflineSeek: Double?
     @State private var isPlaying = false
+    /// 沉浸模式下唤出的临时控件是否可见
+    @State private var cleanReveal = false
+    @State private var cleanRevealTask: Task<Void, Never>?
     /// 用户是不是手动暂停了：回前台不能把「我自己按的暂停」当成后台中断接着播。
     @State private var userPaused = false
     @State private var seeking = false
@@ -710,6 +715,10 @@ struct PlayerPage: View {
             if seeking && !cleanScreen {
                 seekHUD
             }
+            if cleanScreen && cleanReveal && isActive && !showsVideoAboveComments {
+                cleanControls
+                    .zIndex(6)
+            }
             if !usesClassicVideoLayout && !cleanScreen && isActive && !isPlaying && (player != nil || vlc != nil) && !seeking {
                 Image(systemName: "play.fill").font(.system(size: 52 * ui)).foregroundStyle(.white.opacity(0.9))
                     .themeShadow(.mediaLabel)
@@ -861,7 +870,9 @@ struct PlayerPage: View {
             firstFrame = false
             setup()
         }
-        .onChange(of: cleanScreen) { _, _ in
+        .onChange(of: cleanScreen) { _, clean in
+            // 进出沉浸都先把临时控件收回去
+            if !clean { hideCleanControls() }
             guard let p = player, vlc == nil else { return }
             bindSeamlessAudio(to: p, initialPos: p.currentTime().seconds, active: isActive, playing: isPlaying)
         }
@@ -1127,7 +1138,14 @@ struct PlayerPage: View {
 
     private var gestures: some View {
         PlayerGestureView(
-            onSingleTap: { togglePlay() },
+            onSingleTap: {
+                // 沉浸：点一下先把控件唤出来（抖音同款），再点一次收回去；播放/暂停交给中间那颗按钮。
+                if cleanScreen {
+                    if cleanReveal { hideCleanControls() } else { revealCleanControls() }
+                } else {
+                    togglePlay()
+                }
+            },
             onDoubleTap: { _, _ in onDoubleTap?() },
             onLongPress: { pressing in handleLongPress(pressing) },
             // 下滑：锁住本条视频的 2 倍速（不写设置、不影响下一条）
@@ -1180,6 +1198,69 @@ struct PlayerPage: View {
                                showsLockInstructions: lockedBoost && !rateBoost)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("douyin.playbackSpeedHint")
+    }
+
+    // MARK: 沉浸（清屏）
+
+    /// 沉浸状态下点一下画面才出现的两颗按钮：中间播放 / 暂停，右上角退出沉浸。
+    private var cleanControls: some View {
+        ZStack {
+            Button {
+                togglePlay()
+                // 按完继续留 3 秒，方便连着点几下
+                revealCleanControls()
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 28 * ui, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 68 * ui, height: 68 * ui)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .ddMediaGlassCircle()
+            .accessibilityLabel(isPlaying ? "暂停" : "播放")
+            .accessibilityIdentifier("douyin.clean.play")
+
+            VStack {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        hideCleanControls()
+                        toggleCleanScreen?()
+                    } label: {
+                        Image(systemName: "eye")
+                            .font(.system(size: 17 * ui, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .ddMediaGlassCircle()
+                    .accessibilityLabel("退出沉浸")
+                    .accessibilityIdentifier("douyin.clean.exit")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, topInset + 12)
+            .padding(.trailing, 14)
+        }
+        .transition(.opacity)
+    }
+
+    private func revealCleanControls() {
+        withAnimation(.easeOut(duration: 0.16)) { cleanReveal = true }
+        cleanRevealTask?.cancel()
+        cleanRevealTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.22)) { cleanReveal = false }
+        }
+    }
+
+    private func hideCleanControls() {
+        cleanRevealTask?.cancel()
+        cleanRevealTask = nil
+        withAnimation(.easeIn(duration: 0.18)) { cleanReveal = false }
     }
 
     private var seekHUD: some View {

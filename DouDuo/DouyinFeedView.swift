@@ -1742,6 +1742,8 @@ extension EnvironmentValues {
     @Entry var duoContentInsets = EdgeInsets()
     @Entry var duoVisibleVideo: Binding<DYAweme?> = .constant(nil)
     @Entry var duoCleanScreen = false
+    /// 沉浸（清屏）开关。清屏后所有界面元素收起，点一下画面才把它们临时唤出来。
+    @Entry var duoCleanScreenToggle: (() -> Void)? = nil
 }
 
 
@@ -1841,6 +1843,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// 本视图在 `douduo.feed` 里的框，用来把窗格坐标换成 overlay 的本地坐标。
     @State private var feedHost = CGRect.zero
     @State private var railInputActive = false
+    /// 沉浸（清屏）：点侧栏的眼睛按钮进入，画面上只剩视频；点一下画面唤出暂停/退出按钮。
+    @State private var cleanScreen = false
     /// 极简模式：长按模块入口时显示当前视频的作者和标题，松开消失
     private let peek = DDPeekInfo.shared
     /// 播放速度（更多 → 倍速）：全局速度，长按锁定只作用于单条视频，不写这里
@@ -1854,7 +1858,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             layoutRoot
                 .ignoresSafeArea(edges: [.top, .horizontal])
                 .environment(\.dyRootRailTab, (railMode && tab != .live) ? tab : nil)
-            if !railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
+                .environment(\.duoCleanScreen, cleanScreen)
+                .environment(\.duoCleanScreenToggle) {
+                    withAnimation(.easeInOut(duration: 0.22)) { cleanScreen.toggle() }
+                }
+            if !railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen, !cleanScreen {
                 VStack(spacing: 6) {
                     topBar
                 }
@@ -1870,13 +1878,13 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             }
         }
         .overlayPreferenceValue(DYFeedRailPreference.self) { entries in
-            if railMode, !commentsOpen {
+            if railMode, !commentsOpen, !cleanScreen {
                 let entry = entries.first { $0.tab == tab && (tab != .recommend || $0.id == currentID) }
                 rootActionRail(entry, selector: false)
             }
         }
         .overlay {
-            if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
+            if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen, !cleanScreen {
                 if tab == .live, layoutAModuleAnchor.active, feedHost.width > 1 {
                     layoutAModuleButton.modifier(DYRailInputLock())
                 } else {
@@ -1921,6 +1929,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         }
         // 简洁/极简模式的 ignoresSafeArea 已在 layoutRoot 上，这里不重复加，避免影响侧边栏的安全区测量。
         .modifier(DDClassicTopInset(active: !railMode))
+        // 换频道 / 进直播间时退出沉浸，免得下一条视频打开就是「没有界面」
+        .onChange(of: tab) { _, _ in if cleanScreen { cleanScreen = false } }
+        .onChange(of: live.entered) { _, entered in if entered, cleanScreen { cleanScreen = false } }
         .coordinateSpace(.named("douduo.feed"))
         .environment(\.dyCommentsOpen, commentsOpen)
         // 外屏叠放评论时状态栏让位（与经典首页同口径）
@@ -3489,6 +3500,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         .environment(\.duoInlineVideoNavigation, sidePanelOpen || hidesCommentStatus)
                         .environment(\.duoVisibleVideo, $visibleVideo)
                         .environment(\.duoCleanScreen, cleanScreen)
+                        .environment(\.duoCleanScreenToggle) {
+                            withAnimation(.easeInOut(duration: 0.22)) { cleanScreen.toggle() }
+                        }
                         .overlayPreferenceValue(DYActiveVideoActionsKey.self) { actions in
                             DYNativeVideoActions(actions: hidesVideoChrome ? nil : actions,
                                                  isClean: cleanScreen,
@@ -4019,6 +4033,9 @@ struct DYUpstreamVideoPage: View {
         return max(insets.trailing, windowInset)
     }
     @Environment(\.dyCommentsOpen) private var commentsOpen
+    /// 沉浸模式：画面之外的按钮、文案、进度条全部收起
+    @Environment(\.duoCleanScreen) private var cleanScreen
+    @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     let item: DYAweme
@@ -4126,7 +4143,7 @@ struct DYUpstreamVideoPage: View {
                                })
             }
 
-            if heart {
+            if heart, !cleanScreen {
                 Image(systemName: "heart.fill")
                     .font(.system(size: theme.typography.pointSize(.splash)))
                     .scaleEffect(1.7)
@@ -4138,6 +4155,8 @@ struct DYUpstreamVideoPage: View {
 
             if commentsOpen {
                 // 评论打开：视频上的按钮 / 信息全部收起，评论在最顶层
+            } else if cleanScreen {
+                // 沉浸：只留画面，点一下画面才唤出暂停 / 退出
             } else if chromeMode.usesRail {
                 // 简洁 / 极简：整组按钮跟着系统侧栏边缘走
                 DYAdaptiveActionRail { edge in
@@ -4174,7 +4193,7 @@ struct DYUpstreamVideoPage: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if dm.showInput, rootRailTab == nil || onBack != nil {
+            if dm.showInput, !cleanScreen, rootRailTab == nil || onBack != nil {
                 DYDanmakuBar(model: dm, focused: $danmakuFocused, onSend: sendDanmaku).padding(.bottom, max(insets.bottom, 12) + 6)
             }
         }
@@ -4341,6 +4360,10 @@ struct DYUpstreamVideoPage: View {
                         autoFit.toggle()
                         onToast?(autoFit ? "铺满：开" : "完整画面")
                     }
+                }
+                // 沉浸：一键把按钮 / 文案 / 进度条全收起来，只留画面；再点画面就唤出暂停与退出。
+                if let toggleCleanScreen {
+                    railItem("eye.slash", "", tint: fg, "douyin.cleanScreen", toggleCleanScreen)
                 }
             }
             .padding(.vertical, 8)

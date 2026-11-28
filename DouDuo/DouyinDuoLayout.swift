@@ -810,6 +810,9 @@ struct DYCommentPlayerLayout<Video: View>: View {
                     .environment(\.dyStandaloneBackIdentifier, backIdentifier)
                     .environment(\.duoInlineVideoNavigation, layout.showsPane || showsComments)
                     .environment(\.duoCleanScreen, cleanScreen)
+                    .environment(\.duoCleanScreenToggle) {
+                        withAnimation(.easeInOut(duration: 0.22)) { cleanScreen.toggle() }
+                    }
                     .environment(\.dyCommentsOpen, showsComments || layout.showsPane)
                     .frame(width: layout.videoSize.width, height: layout.videoSize.height)
                     .environment(\.dyRestrictsPlaybackToPane, layout.showsPane && layout.sideBySide)
