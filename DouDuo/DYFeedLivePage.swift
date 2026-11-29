@@ -8,7 +8,35 @@ enum DYFeedExtras {
     static let productKey = "douyin_feed_product_v1"
     /// 推荐里显示广告（默认开，和官方一样；关掉后推荐里不再出现广告）
     static let adKey = "douyin_feed_ads_v1"
+    /// 推荐竖屏混排（每 10 条约 7 条竖屏、3 条横屏）；关掉 = 完全按抖音推荐原顺序
+    static let portraitMixKey = "douyin_feed_portrait_mix_v1"
+    /// 跳过超过 N 秒的推荐视频（网页推荐横屏长视频多）；0 = 不限
+    static let maxDurationKey = "douyin_feed_max_duration_v1"
     static var liveEnabled: Bool { UserDefaults.standard.object(forKey: liveKey) as? Bool ?? true }
+    static var portraitMixEnabled: Bool { UserDefaults.standard.object(forKey: portraitMixKey) as? Bool ?? true }
+    static var maxDuration: Int { UserDefaults.standard.object(forKey: maxDurationKey) as? Int ?? 120 }
+}
+
+/// 清屏按钮：视频页、推荐里的直播卡、直播间共用同一套尺寸与落位（右侧、靠底、玻璃圆钮），
+/// 图标统一 17pt——之前在直播间是 14pt 圆底、直播卡是 16pt 40pt 圆、视频页是 27pt 侧栏图标，三处都不一样。
+struct DDCleanScreenButton: View {
+    let fg: Color
+    var diameter: CGFloat = 44
+    var identifier: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "eye.slash")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(fg)
+                .frame(width: diameter, height: diameter)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("清屏")
+        .accessibilityIdentifier(identifier)
+    }
 }
 
 extension DYAweme.FeedLive {
@@ -113,29 +141,20 @@ struct DYFeedLivePage: View {
             .opacity(cleanScreen ? 0 : 1)
             .allowsHitTesting(!cleanScreen)
             .animation(.easeInOut(duration: 0.2), value: cleanScreen)
-            // 清屏入口：只在当前这一条、且还没清屏时出现；清屏后点画面任意处恢复
+            // 清屏入口：只在当前这一条、且还没清屏时出现；清屏后点画面任意处恢复。
+            // 落位与视频页右侧栏的清屏键保持一致：贴右边、抬到底部操作区（进入直播间 / 文案）之上。
             if isCurrent, !cleanScreen {
                 VStack {
                     Spacer()
-                    HStack {
+                    HStack(spacing: 0) {
                         Spacer()
-                        Button {
+                        DDCleanScreenButton(fg: fg, identifier: "douyin.feed.live.clean") {
                             withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
-                        } label: {
-                            Image(systemName: "eye.slash")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(fg)
-                                .frame(width: 40, height: 40)
-                                .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
                         .ddMediaGlassCircle()
-                        .accessibilityLabel("清屏")
-                        .accessibilityIdentifier("douyin.feed.live.clean")
                     }
-                    .padding(.trailing, 12)
-                    // 抬高到「点击进入直播间」和左下文案之上，别压住它们
-                    .padding(.bottom, max(insets.bottom, 12) + 150)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, max(insets.bottom, 12) + 96)
                 }
             }
         }

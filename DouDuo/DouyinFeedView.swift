@@ -1554,7 +1554,18 @@ final class DYFeedModel: ObservableObject {
 
     func allowedRecommendations(_ candidates: [DYAweme]) -> [DYAweme] {
         let filter = DYHashtagFilter(rawValue: defaults.string(forKey: DYHashtagFilter.storageKey) ?? "")
-        return withoutDisabledLive(candidates.filter { !filter.blocks(description: $0.desc, knownNames: $0.hashtagNames ?? []) })
+        return withoutDisabledLive(candidates.filter {
+            !filter.blocks(description: $0.desc, knownNames: $0.hashtagNames ?? []) && keepsDuration($0)
+        })
+    }
+
+    /// 长视频门槛（设置 → 推荐 → 跳过长视频）：网页推荐里横屏长视频多，连着刷很累。
+    /// 0 = 不限；图集和直播卡不受影响。只作用于推荐页，关注页 / 搜索 / 主页照旧。
+    private var durationCap: Double { Double(DYFeedExtras.maxDuration) }
+
+    private func keepsDuration(_ a: DYAweme) -> Bool {
+        guard durationCap > 0, a.live == nil, a.images.isEmpty else { return true }
+        return a.duration <= durationCap
     }
 
     /// 看过的不再推荐（开关「不再推荐看过的视频」，App 启动时注入 DYSeenHistory；脚本测试里默认什么都没看过）
@@ -1592,14 +1603,16 @@ final class DYFeedModel: ObservableObject {
     /// 「横着看 + 只放横屏内容」时只取横屏。暂时没排进去的留在候选池，保持推荐原顺序。
     /// 横屏只放横屏 / 竖屏固定 70% 竖屏：已关闭，按抖音推荐原顺序播放
     var landscapeWhenWide = false
-    var portraitMix = false
+    /// 竖屏混排（设置 → 推荐 → 推荐里竖屏混排）：默认开，每 10 条约 7 条竖屏、3 条横屏；
+    /// 关掉就是抖音推荐原顺序——「改配置可变回原来的样子」。
+    var portraitMix: Bool { defaults.object(forKey: DYFeedExtras.portraitMixKey) as? Bool ?? true }
     /// 视频比屏幕窄（左右黑边）时自动放大铺满宽度；菜单里可关
     @AppStorage(DYVideoFit.preferenceKey) var autoFit = true
     /// 当前播放区是不是横的（宽 > 高），由页面布局同步
     var screenWide = false
     /// 候选池：拉到了但横屏限定下暂时不放的（保持推荐原顺序），以及启动时本地已缓存没看过的
     var pool: [DYAweme] = []
-    static let poolCap = 80
+    static let poolCap = 200
 
     static func isPortrait(_ a: DYAweme) -> Bool { !a.images.isEmpty || a.isTallFrame }
 
@@ -4376,7 +4389,10 @@ struct DYUpstreamVideoPage: View {
     }
 
     private func railItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: { if !boost.blocksTap { act() } }) {
+        // eye.slash 的横向字宽本来就比心形 / 气泡大，用同样的 27pt 会显得这里胖一圈、还顶到 34pt 外框；
+        // 清屏键按 0.8 缩，视觉重量跟其它图标对齐。
+        let glyph = id == "douyin.cleanScreen" ? theme.media.actionGlyphSize * 0.8 : theme.media.actionGlyphSize
+        return Button(action: { if !boost.blocksTap { act() } }) {
             VStack(spacing: 2) {
                 Group {
                     if id == "douyin.fit" {
@@ -4385,7 +4401,7 @@ struct DYUpstreamVideoPage: View {
                             .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
                     } else {
                         Image(systemName: icon)
-                            .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
+                            .font(.system(size: glyph, weight: .regular, design: .rounded))
                             .foregroundStyle(tint)
                     }
                 }

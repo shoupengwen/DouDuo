@@ -168,7 +168,8 @@ struct DYNativeVideoActions: View {
     private var cleanButton: some View {
         Button(action: { if actions?.boost?.blocksTap != true { onToggleClean() } }) {
             Image(systemName: isClean ? "eye" : "eye.slash")
-                .font(.title3)
+                // eye.slash 字宽比其它系统图标大，20pt 看起来比别人胖一圈，压到 18pt 视觉对齐
+                .font(.system(size: 18, weight: .regular))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

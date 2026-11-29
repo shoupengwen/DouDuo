@@ -2613,6 +2613,10 @@ private struct DYLiveRoomPage: View {
                     .padding(.bottom, DYLiveKeyboardLayout.bottomPadding(
                         safeBottom: geo.safeAreaInsets.bottom,
                         keyboardOverlap: isCurrent ? keyboardOverlap : 0))
+                    // 清屏键：右侧靠底，和视频页侧栏同一个位置（顶栏只剩铺满）
+                    .overlay(alignment: .bottomTrailing) {
+                        cleanFloating(bottomInset: geo.safeAreaInsets.bottom, extra: 72)
+                    }
                 } else {
                     // 与推荐流里的直播卡同一套：下方居中「点击进入直播间」
                     // 左下「直播中」小标签 + @主播 + 标题；不挡画面中间。
@@ -2648,14 +2652,17 @@ private struct DYLiveRoomPage: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 28)
                     .overlay(alignment: .topTrailing) {
-                        // 预览也一直有铺满 / 清屏按钮；右边距让开外屏右侧的时间 / 信号和摄像头
+                        // 预览态顶栏只留铺满；右边距让开外屏右侧的时间 / 信号和摄像头
                         if isCurrent {
-                            HStack(spacing: 2) {
-                                cleanButton
-                                fillButton
-                            }
-                            .padding(.top, topInset)
-                            .padding(.trailing, hSize == .compact ? 82 : 18)
+                            fillButton
+                                .padding(.top, topInset)
+                                .padding(.trailing, hSize == .compact ? 82 : 18)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if isCurrent {
+                            cleanFloating(bottomInset: geo.safeAreaInsets.bottom, extra: 96)
+                                .padding(.trailing, hSize == .compact ? 68 : 4)
                         }
                     }
                 }
@@ -2740,7 +2747,6 @@ private struct DYLiveRoomPage: View {
                 }
             }
             fillButton
-            cleanButton
             // 退出直播间：官方同款右上角小 ×（外屏右边距让开摄像头）
             if showsClose {
                 closeX(action: model.leaveRoom, id: "live.room.close")
@@ -2787,7 +2793,8 @@ private struct DYLiveRoomPage: View {
     }
 
     /// 铺满 / 还原（预览和进房都一直显示）：画面和屏幕同方向时裁剪铺满（横对横、竖对竖）；方向不同点了画面不变
-    private var fillButton: some View {        Button { withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() } } label: {
+    private var fillButton: some View {
+        Button { withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() } } label: {
             Image(systemName: model.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(theme.media.onMedia.color(for: scheme))
@@ -2801,21 +2808,14 @@ private struct DYLiveRoomPage: View {
         .accessibilityIdentifier("live.room.fill")
     }
 
-    /// 清屏：进直播间后直接把顶栏 / 聊天 / 底部按钮全收起来，只留画面。
-    /// 之前在「更多」菜单里，藏得太深；这里和铺满按钮并排放一颗。
-    private var cleanButton: some View {
-        Button { withAnimation(.easeInOut(duration: 0.2)) { model.clean = true } } label: {
-            Image(systemName: "eye.slash")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(theme.media.onMedia.color(for: scheme))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(.black.opacity(0.28)))
-                .frame(width: 40, height: 44)
-                .contentShape(Rectangle())
+    /// 清屏：与视频页右侧栏的清屏键同一套尺寸和落位（右侧靠底、玻璃圆钮、17pt 图标）。
+    /// 之前和铺满按钮一起挤在顶栏，位置/大小都跟视频页对不上；顶栏现在只留铺满。
+    private func cleanFloating(bottomInset: CGFloat, extra: CGFloat) -> some View {
+        DDCleanScreenButton(fg: theme.media.onMedia.color(for: scheme), identifier: "live.room.clean") {
+            withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("清屏")
-        .accessibilityIdentifier("live.room.clean")
+        .ddMediaGlassCircle()
+        .padding(.bottom, max(bottomInset, 12) + extra)
     }
 
     /// 退出直播间：官方直播间同款的小 × 圆钮（不再是「返回」胶囊）

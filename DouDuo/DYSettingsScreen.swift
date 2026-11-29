@@ -20,6 +20,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.liveKey) private var feedLive = true
     @AppStorage(DYFeedExtras.adKey) private var feedAds = true
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
+    @AppStorage(DYFeedExtras.portraitMixKey) private var feedPortraitMix = true
+    @AppStorage(DYFeedExtras.maxDurationKey) private var feedMaxDuration = 120
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @State private var cacheBytes: Int64?
@@ -104,6 +106,24 @@ struct DYSettingsScreen: View {
                     DDSettingRow(icon: "cart.fill", tint: .orange, title: "显示视频商品", subtitle: "带货视频上的小黄车") {
                         Toggle("显示视频商品（小黄车）", isOn: $feedProduct).labelsHidden().tint(accent)
                             .accessibilityIdentifier("settings.feed.product")
+                    }
+                    // 网页推荐里横屏长视频占多数，连着刷很累。默认每 10 条约 7 条竖屏，关掉就完全按抖音原顺序。
+                    DDSettingRow(icon: "rectangle.split.3x1.fill", tint: .purple, title: "推荐里竖屏混排",
+                                 subtitle: "每 10 条约 7 条竖屏、3 条横屏；关掉按抖音推荐原顺序") {
+                        Toggle("推荐里竖屏混排", isOn: $feedPortraitMix).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.feed.portraitMix")
+                    }
+                    DDSettingRow(icon: "timer", tint: .blue, title: "跳过长视频",
+                                 subtitle: "推荐里超过这个时长的视频不播；图集和直播不受影响") {
+                        Picker("跳过长视频", selection: $feedMaxDuration) {
+                            Text("不限").tag(0)
+                            Text("60 秒").tag(60)
+                            Text("2 分钟").tag(120)
+                            Text("3 分钟").tag(180)
+                            Text("5 分钟").tag(300)
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.feed.maxDuration")
                     }
                 } header: { Text("推荐") }
 
