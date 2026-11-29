@@ -27,6 +27,15 @@ enum DYStream {
     /// 降一档清晰度 + 只预热下一条 + 不预连直播：只在「用流量且蜂窝省流量开」时
     static var saving: Bool { saverOn && DYNetPath.shared.cellular }
 
+    /// 当前生效的省流量强度：只有用流量时才按设置走，Wi-Fi 下永远是标准参数
+    static var cellMode: DYCellDataMode { DYNetPath.shared.cellular ? DYCellDataMode.current : .standard }
+    /// 当前条的前瞻秒数（Wi-Fi 30 / 流量按三档）
+    static var lookaheadSeconds: Double { DYNetPath.shared.cellular ? cellMode.lookahead : DYStreamPlan.lookaheadWiFi }
+    /// 未划到的条的开头秒数（Wi-Fi 6 / 流量按三档）
+    static var headSeconds: Double { DYNetPath.shared.cellular ? cellMode.head : DYStreamPlan.headSecondsWiFi }
+    /// 直播卡在当前网络下要不要一划到就自动连（极省：等用户点一下）
+    static var autoPlayLive: Bool { !DYNetPath.shared.cellular || cellMode != .ultra }
+
     static func url(for id: String) -> URL { URL(string: "\(scheme)://v/\(id)")! }
     /// 拖进度条的预览小图用：同一份缓存，但只读本地已有的，绝不联网、不开跳读窗口
     /// （以前预览走播放器同一个资源：手指扫过的每个位置都开 8 秒跳读窗口去下，
@@ -70,6 +79,52 @@ enum DYStream {
             return remote.isFileURL ? AVURLAsset(url: remote) : DYMedia.asset(remote)
         }
         return asset(for: item, remote: remote)
+    }
+}
+
+/// 用流量时的省流量强度（设置 → 流量）。只影响蜂窝网络，Wi-Fi 一律走标准参数。
+/// - standard：现状。≥540p 里码率最低的一档（多为 H.265）、当前条往前 18 秒、未划到的条只取 4 秒、预热下一条
+/// - saver：同档位，但窗口收紧到 12 秒 / 3 秒，且不预热下一条（划过去多等 1 秒左右）
+/// - ultra：档位降到 ≥360p 的最低码率（约再省 35%~50%）、窗口 10 秒 / 3 秒、不预热下一条、直播卡不自动连
+enum DYCellDataMode: String, CaseIterable, Identifiable {
+    case standard
+    case saver
+    case ultra
+
+    var id: String { rawValue }
+
+    static let key = "douyin_cell_data_mode_v1"
+
+    static var current: DYCellDataMode {
+        #if DEBUG
+        if let s = ProcessInfo.processInfo.environment["DOUDUO_CELL_MODE"] { return DYCellDataMode(rawValue: s) ?? .standard }
+        #endif
+        return DYCellDataMode(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .standard
+    }
+
+    var title: String {
+        switch self {
+        case .standard: return "标准"
+        case .saver: return "省流量"
+        case .ultra: return "极省"
+        }
+    }
+
+    /// 当前条播放位置之后允许多下几秒
+    var lookahead: Double {
+        switch self {
+        case .standard: return DYStreamPlan.lookaheadCellular
+        case .saver: return 12
+        case .ultra: return 10
+        }
+    }
+
+    /// 还没划到的条只取开头几秒
+    var head: Double {
+        switch self {
+        case .standard: return DYStreamPlan.headSecondsCellular
+        case .saver, .ultra: return 3
+        }
     }
 }
 
@@ -240,11 +295,19 @@ final class DYStreamStore: @unchecked Sendable {
     /// 本次运行网络总下载量（日志对比用）
     private(set) var sessionBytes: Int64 = 0
 
-    /// 登记一条并返回缓存 key。省流量模式（用流量时）优先用低一档的地址（抖音给的 H.265 档通常一半码率）
+    /// 登记一条并返回缓存 key。省流量模式（用流量时）优先用低一档的地址（抖音给的 H.265 档通常一半码率）；
+    /// 极省档再降一档（≥360p 里的最低码率），并用单独的 key 后缀，避免两个清晰度的字节混进同一个文件。
     @discardableResult
     func register(_ item: DYAweme, remote: URL) -> String {
-        let saver = DYStream.saving ? item.playSaver.flatMap(URL.init(string:)) : nil
-        let key = saver != nil ? item.id + "~s" : item.id
+        let mode = DYStream.cellMode
+        let saverItem: String? = {
+            guard DYStream.saving else { return nil }
+            if mode == .ultra { return item.playTiny ?? item.playSaver }
+            return item.playSaver
+        }()
+        let saver = saverItem.flatMap(URL.init(string:))
+        let suffix = mode == .ultra ? "~t" : "~s"
+        let key = saver != nil ? item.id + suffix : item.id
         var sources = [saver, remote, item.play.flatMap(URL.init(string:)), item.playAlt.flatMap(URL.init(string:))].compactMap { $0 }
         var seen = Set<URL>(); sources = sources.filter { seen.insert($0).inserted }
         lock.lock(); defer { lock.unlock() }
@@ -359,8 +422,9 @@ final class DYStreamStore: @unchecked Sendable {
     func horizon(_ e: DYStreamEntry) -> Int64? {
         e.lock.lock(); let shape = e.shape; e.lock.unlock()
         guard let shape else { return nil }
+        // 秒数按当前档位给：Wi-Fi 30 / 流量 18·12·10；未划到的条 Wi-Fi 6 / 流量 4·3·3
         return DYStreamPlan.horizon(shape: shape, playhead: position(e.id), current: isCurrent(e.id),
-                                    cellular: DYNetPath.shared.cellular)
+                                    head: DYStream.headSeconds, ahead: DYStream.lookaheadSeconds)
     }
 
     /// 下完整条：硬链接成正式缓存（DYVideoCache 的 <id>.mp4，不多占空间），之后直接本地播
@@ -369,6 +433,11 @@ final class DYStreamStore: @unchecked Sendable {
         if done { e.adopted = true }
         e.lock.unlock()
         guard done else { return }
+        // 极省档（~t）是更糊的一份副本：不收入正式缓存，免得以后在 Wi-Fi 下刷到这条时播成 360p
+        guard !e.key.hasSuffix("~t") else {
+            DYLiveModel.log("DDSTREAM complete-tiny \(e.id.suffix(6)) \(total / 1024)KB keep-part")
+            return
+        }
         let item = e.item, src = e.dataURL
         Task { await DYVideoCache.shared.adoptStreamed(item, file: src, bytes: Int(total)) }
         DYLiveModel.log("DDSTREAM complete \(e.id.suffix(6)) \(total / 1024)KB")

@@ -90,8 +90,13 @@ enum DYStreamPlan {
 
     /// 播放位置驱动的上限：当前条 = 位置 + 前瞻；非当前条 = 开头 head 秒
     static func horizon(shape: Shape, playhead: Double?, current: Bool, cellular: Bool) -> Int64 {
-        let head = cellular ? headSecondsCellular : headSecondsWiFi
-        let ahead = cellular ? lookaheadCellular : lookaheadWiFi
+        horizon(shape: shape, playhead: playhead, current: current,
+                head: cellular ? headSecondsCellular : headSecondsWiFi,
+                ahead: cellular ? lookaheadCellular : lookaheadWiFi)
+    }
+
+    /// 由调用方直接给秒数（设置里的省流量强度会改这两个值）
+    static func horizon(shape: Shape, playhead: Double?, current: Bool, head: Double, ahead: Double) -> Int64 {
         let seconds = current ? max(head, (playhead ?? 0) + ahead) : head
         let byTime = shape.offset(at: seconds)
         return min(shape.total, max(byTime, shape.mediaStart + max(minimumHeadBytes, minimumMediaBytes)))

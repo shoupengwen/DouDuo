@@ -22,11 +22,20 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage(DYFeedExtras.portraitMixKey) private var feedPortraitMix = true
     @AppStorage(DYFeedExtras.maxDurationKey) private var feedMaxDuration = 120
+    @AppStorage(DYCellDataMode.key) private var cellDataMode = DYCellDataMode.standard
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @State private var cacheBytes: Int64?
 
     private var accent: Color { theme.accent.color(for: scheme) }
+
+    private var cellDataModeHint: String {
+        switch cellDataMode {
+        case .standard: return "540p 低码率档；当前视频往前备 18 秒，没划到的只取 4 秒。与原版一致。"
+        case .saver: return "仍用 540p 低码率档，但只备 12 秒、没划到的取 3 秒，省掉快速划过时白下的部分。"
+        case .ultra: return "降到 360p 最低码率，只备 10 秒；推荐里的直播卡改成点按才播放。画面会比标准档糊一些。"
+        }
+    }
     private var ambientOn: Binding<Bool> {
         Binding(get: { ambientLevel > 0 }, set: { ambientLevel = $0 ? DYVideoAmbient.onLevel : 0 })
     }
@@ -126,6 +135,21 @@ struct DYSettingsScreen: View {
                         .accessibilityIdentifier("settings.feed.maxDuration")
                     }
                 } header: { Text("推荐") }
+
+                // 只影响蜂窝网络：Wi-Fi 下的预缓存 / 前瞻参数不变（30 秒 / 6 秒）
+                Section {
+                    DDSettingRow(icon: "antenna.radiowaves.left.and.right", tint: .green,
+                                 title: "用流量时的省流量强度",
+                                 subtitle: "只影响蜂窝网络，Wi-Fi 下不变") {
+                        Picker("省流量强度", selection: $cellDataMode) {
+                            ForEach(DYCellDataMode.allCases) { m in Text(m.title).tag(m) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.cell.mode")
+                    }
+                } header: { Text("流量") } footer: {
+                    Text(cellDataModeHint)
+                }
 
                 Section {
                     NavigationLink {

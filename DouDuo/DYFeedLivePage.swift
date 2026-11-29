@@ -61,6 +61,8 @@ struct DYFeedLivePage: View {
     @State private var started = false
     @State private var sourceIndex = 0
     @State private var failed = false
+    /// 极省档下用户点过「播放直播」：本次停留期允许连（划走复位）
+    @State private var liveArmed = false
     /// 变成当前条的时刻：记「视频划到直播 → 直播出画」等了多久（DDFEEDLIVE firstframe）
     @State private var shownAt: CFTimeInterval = 0
     /// 从预热拿来的那一路（有值时用它，不用自己的 player）
@@ -95,6 +97,32 @@ struct DYFeedLivePage: View {
                     }
                 }
                 .allowsHitTesting(false)
+            }
+            // 极省档：直播不自动连，先等用户点一下（一分钟直播 10~30MB，比刷视频费得多）
+            if isCurrent, !started, !failed, !DYStream.autoPlayLive {
+                VStack(spacing: 8) {
+                    Button {
+                        liveArmed = true
+                        start()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "play.fill")
+                            Text("点按播放直播")
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(fg)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 11)
+                        .background(.black.opacity(0.42), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("douyin.feed.live.play")
+                    Text("极省流量：直播需手动开始")
+                        .font(.caption2)
+                        .foregroundStyle(fg.opacity(0.75))
+                }
             }
             // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
             if isCurrent, ambientLevel > 0 {
@@ -170,8 +198,8 @@ struct DYFeedLivePage: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { if isCurrent { start() } }
-        .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }
+        .onAppear { if isCurrent { startIfAllowed() } }
+        .onChange(of: isCurrent) { _, cur in cur ? startIfAllowed() : stop() }
         // 出声权由分页器统一交接（DDAudioFloor）：抬手撤权立刻静音；只有明确的回弹 / 取消才把声音还回来
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
             guard started, !DYFeedLiveWarm.plain else { return }
@@ -229,6 +257,12 @@ struct DYFeedLivePage: View {
         stop()
         DYLiveModel.log("DDFEEDLIVE enter room=\(live.roomID) rid=\(live.webRid)")
         onEnter(room)
+    }
+
+    /// 划到这一条时要不要自动连直播：极省档下等用户点一下，其它档位照旧
+    private func startIfAllowed() {
+        guard DYStream.autoPlayLive || liveArmed else { return }
+        start()
     }
 
     private func start() {
@@ -308,6 +342,7 @@ struct DYFeedLivePage: View {
     }
 
     private func stop() {
+        liveArmed = false
         if shownAt > 0 { DYLiveModel.log("DDFEEDLIVE leave-before-frame room=\(live.roomID.suffix(6)) after=\(Int((CACurrentMediaTime() - shownAt) * 1000))ms"); shownAt = 0 }
         guard started else { return }
         let t0 = CACurrentMediaTime()

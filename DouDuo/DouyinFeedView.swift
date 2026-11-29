@@ -27,6 +27,8 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var playFast: String? = nil
     /// 省流量档：≥540p 里码率最低的一档（多为 H.265，约为高清的一半），用流量时边下边播用它
     var playSaver: String? = nil
+    /// 极省档：≥360p 里码率最低的一档（设置 → 流量 → 极省时用）
+    var playTiny: String? = nil
     /// 选中的清晰度说明（调试日志用）
     var q: String? = nil
     let cover: String?
@@ -1133,6 +1135,13 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       rs.sort((a, b) => (a.bit_rate || 0) - (b.bit_rate || 0));
       return rs[0] || null;
     };
+    // 极省档：≥360p、非弱网档里码率最低的（比 saver 再省 35%~50%）；没有 360p 档时退回 saver
+    const tinyRate = v => {
+      const rs = (v.bit_rate || []).filter(r => r && withAudio(r) && r.play_addr && r.play_addr.url_list && r.play_addr.url_list.length
+        && resOf(r) >= 360 && !/adapt_lowest|lower/i.test(r.gear_name || ''));
+      rs.sort((a, b) => (a.bit_rate || 0) - (b.bit_rate || 0));
+      return rs[0] || null;
+    };
     // 抖音作品 → 精简结构（推荐 / 关注 / 搜索 / 喜欢 / 收藏 / 历史 / 作品 共用）
     const mapA = a => {
       const v = a.video || {}, urls = (v.play_addr && v.play_addr.url_list) || [];
@@ -1153,6 +1162,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         playAlt: best || def,
         playFast: fast && fast !== (best || def) ? fast : null,
         playSaver: (() => { const r = saverRate(v); return r ? (pickRedirect(r.play_addr.url_list) || pickPlay(r.play_addr.url_list)) : null; })(),
+        // 极省档（设置 → 流量 → 极省）：≥360p 里码率最低的一档，没有再退回省流量档
+        playTiny: (() => { const r = tinyRate(v) || saverRate(v); return r ? (pickRedirect(r.play_addr.url_list) || pickPlay(r.play_addr.url_list)) : null; })(),
         q: (br ? (br.gear_name || '?') + ' ' + resOf(br) + 'p h265=' + (br.is_h265 ? 1 : 0) + ' ' + Math.round((br.bit_rate || 0) / 1000) + 'k' : 'nolist')
           + ' | def ' + (pd.width || 0) + 'x' + (pd.height || 0) + ' | gears ' + (v.bit_rate || []).map(r => (r.gear_name || '?') + ':' + Math.round((r.bit_rate || 0) / 1000) + 'k' + (r.is_h265 ? 'h' : '')).join(','),
         // origin_cover = 原比例首帧（竖屏就是竖的）；cover 是网页推荐用的 4:3 横版裁切，会让竖屏视频先显示成横的
