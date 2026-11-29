@@ -151,6 +151,30 @@ enum WuWeiDesign {
     }
 }
 
+/// 右侧操作列：视频页和推荐里的直播卡共用这一套落位与尺寸。
+/// 两页各画各的按钮，但宽度 / 图标框 / 内边距 / 底部锚点必须同源，
+/// 否则从视频划到直播卡时那颗清屏键会横竖跳一下。
+enum DDMediaRail {
+    /// 胶囊宽度（紧凑窗口收窄 4pt，和视频页一致）
+    static func width(compact: Bool) -> CGFloat { compact ? 50 : 54 }
+    /// 外层列宽，胶囊在其中居中
+    static let columnWidth: CGFloat = 54
+    /// 单个按钮的图标 / 点击框
+    static let itemBox: CGFloat = 34
+    static let spacing: CGFloat = 2
+    static let verticalPadding: CGFloat = 8
+    /// 右边距，与视频页底部 HStack 的水平内边距同值
+    static let trailing: CGFloat = 12
+    /// 左下文案的左内边距
+    static let textLeading: CGFloat = 12
+    /// 左下文案的底部内边距（不含安全区）：视频页同款
+    static func textBottom(safeBottom: CGFloat) -> CGFloat { max(safeBottom, 18) + 36 }
+    /// 胶囊底部内边距 = 文案底 + 56（视频页把侧栏抬到文案上方，这里照抄）
+    static func railBottom(safeBottom: CGFloat) -> CGFloat { max(safeBottom, 18) + 36 + 56 }
+    /// 清屏图标：eye.slash 横向字宽比心形 / 气泡大，按 0.8 缩才和别的图标视觉等重
+    static func cleanGlyph(_ base: CGFloat) -> CGFloat { base * 0.8 }
+}
+
 // Only feed pages publish actions to the shared safe-area rail.
 extension EnvironmentValues {
     @Entry var dyRootRailTab: DYTab? = nil

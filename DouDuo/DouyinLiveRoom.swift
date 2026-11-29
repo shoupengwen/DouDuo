@@ -2811,7 +2811,9 @@ private struct DYLiveRoomPage: View {
     /// 清屏：与视频页右侧栏的清屏键同一套尺寸和落位（右侧靠底、玻璃圆钮、17pt 图标）。
     /// 之前和铺满按钮一起挤在顶栏，位置/大小都跟视频页对不上；顶栏现在只留铺满。
     private func cleanFloating(bottomInset: CGFloat, extra: CGFloat) -> some View {
-        DDCleanScreenButton(fg: theme.media.onMedia.color(for: scheme), identifier: "live.room.clean") {
+        DDCleanScreenButton(fg: theme.media.onMedia.color(for: scheme),
+                            glyph: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
+                            identifier: "live.room.clean") {
             withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
         }
         .ddMediaGlassCircle()

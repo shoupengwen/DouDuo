@@ -17,18 +17,20 @@ enum DYFeedExtras {
     static var maxDuration: Int { UserDefaults.standard.object(forKey: maxDurationKey) as? Int ?? 120 }
 }
 
-/// 清屏按钮：视频页、推荐里的直播卡、直播间共用同一套尺寸与落位（右侧、靠底、玻璃圆钮），
-/// 图标统一 17pt——之前在直播间是 14pt 圆底、直播卡是 16pt 40pt 圆、视频页是 27pt 侧栏图标，三处都不一样。
+/// 清屏按钮（独立玻璃圆钮），供直播间使用：与视频页 / 推荐里直播卡的右侧胶囊列落位一致（贴右、抬到底部操作区上方）。
+/// 两处尺寸统一由 `DDMediaRail` 提供，图标 21.6pt、按钮框 34；这里保留 44 圆钮是因为直播间没有整条侧栏做底板。
 struct DDCleanScreenButton: View {
     let fg: Color
     var diameter: CGFloat = 44
+    /// 图标尺寸：默认等于视频页 / 直播卡胶囊列里那颗（DDMediaRail.cleanGlyph(27) = 21.6）
+    var glyph: CGFloat = 21.6
     var identifier: String
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "eye.slash")
-                .font(.system(size: 17, weight: .regular))
+                .font(.system(size: glyph, weight: .regular))
                 .foregroundStyle(fg)
                 .frame(width: diameter, height: diameter)
                 .contentShape(Circle())
@@ -77,6 +79,7 @@ struct DYFeedLivePage: View {
     /// 推荐流 / 直播频道里的沉浸：由外层 feed 统一管理，和短视频共用同一个开关
     @Environment(\.duoCleanScreen) private var cleanScreen
     @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
+    @Environment(\.horizontalSizeClass) private var hSize
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -161,28 +164,27 @@ struct DYFeedLivePage: View {
                 }
                 .themeShadow(.mediaLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 14)
-                .padding(.trailing, 80)
+                .padding(.leading, DDMediaRail.textLeading)
+                // 留出右侧整条操作列（胶囊 54 + 右边距 12）再放 14 余量，文案不会压到胶囊
+                .padding(.trailing, DDMediaRail.trailing + DDMediaRail.columnWidth + 14)
             }
-            .padding(.bottom, max(insets.bottom, 12) + 28)
+            // 与视频页左下文案同一基线：底边内边距走同一个公式
+            .padding(.bottom, DDMediaRail.textBottom(safeBottom: insets.bottom))
             // 沉浸：直播卡上的「点击进入直播间」、主播名、标题一起收起来，只留画面
             .opacity(cleanScreen ? 0 : 1)
             .allowsHitTesting(!cleanScreen)
             .animation(.easeInOut(duration: 0.2), value: cleanScreen)
-            // 清屏入口：只在当前这一条、且还没清屏时出现；清屏后点画面任意处恢复。
-            // 落位与视频页右侧栏的清屏键保持一致：贴右边、抬到底部操作区（进入直播间 / 文案）之上。
+            // 清屏入口：和视频页右侧栏同一条玻璃胶囊、同一个底部锚点与右边距，
+            // 划上划下时这颗键不跳位；清屏后点画面任意处恢复。
             if isCurrent, !cleanScreen {
                 VStack {
                     Spacer()
                     HStack(spacing: 0) {
                         Spacer()
-                        DDCleanScreenButton(fg: fg, identifier: "douyin.feed.live.clean") {
-                            withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
-                        }
-                        .ddMediaGlassCircle()
+                        cleanRail
                     }
-                    .padding(.trailing, 16)
-                    .padding(.bottom, max(insets.bottom, 12) + 96)
+                    .padding(.trailing, DDMediaRail.trailing)
+                    .padding(.bottom, DDMediaRail.railBottom(safeBottom: insets.bottom))
                 }
             }
         }
@@ -235,6 +237,28 @@ struct DYFeedLivePage: View {
 
         .onDisappear { stop() }
         .accessibilityIdentifier("douyin.feed.live")
+    }
+
+    /// 直播卡上的清屏键：套进视频页同款竖向玻璃胶囊（单颗），
+    /// 宽度、图标框、图标尺寸、垂直内边距全部取 DDMediaRail。
+    private var cleanRail: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
+        } label: {
+            Image(systemName: "eye.slash")
+                .font(.system(size: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
+                              weight: .regular, design: .rounded))
+                .foregroundStyle(fg)
+                .frame(width: DDMediaRail.itemBox, height: DDMediaRail.itemBox)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("清屏")
+        .accessibilityIdentifier("douyin.feed.live.clean")
+        .padding(.vertical, DDMediaRail.verticalPadding)
+        .frame(width: DDMediaRail.width(compact: hSize == .compact))
+        .ddMediaGlassCapsule()
+        .frame(width: DDMediaRail.columnWidth)
     }
 
     private var enterButton: some View {

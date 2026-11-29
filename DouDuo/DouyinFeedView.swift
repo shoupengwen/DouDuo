@@ -4047,8 +4047,8 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
     @Environment(\.horizontalSizeClass) private var hSize
-    private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
-    private var actionColumnWidth: CGFloat { 54 }
+    private var railWidth: CGFloat { DDMediaRail.width(compact: hSize == .compact) }
+    private var actionColumnWidth: CGFloat { DDMediaRail.columnWidth }
     private var chromeSidePadding: CGFloat { 12 }
     // Full-bleed ancestors may report zero safe-area insets. Read the app's
     // foreground key window as a fallback, never a guessed device/rail width.
@@ -4390,7 +4390,7 @@ struct DYUpstreamVideoPage: View {
                     railItem("eye.slash", "", tint: fg, "douyin.cleanScreen", toggleCleanScreen)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, DDMediaRail.verticalPadding)
             .frame(width: railWidth)
             .ddMediaGlassCapsule()
             .frame(width: actionColumnWidth)
@@ -4402,9 +4402,9 @@ struct DYUpstreamVideoPage: View {
     private func railItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ act: @escaping () -> Void) -> some View {
         // eye.slash 的横向字宽本来就比心形 / 气泡大，用同样的 27pt 会显得这里胖一圈、还顶到 34pt 外框；
         // 清屏键按 0.8 缩，视觉重量跟其它图标对齐。
-        let glyph = id == "douyin.cleanScreen" ? theme.media.actionGlyphSize * 0.8 : theme.media.actionGlyphSize
+        let glyph = id == "douyin.cleanScreen" ? DDMediaRail.cleanGlyph(theme.media.actionGlyphSize) : theme.media.actionGlyphSize
         return Button(action: { if !boost.blocksTap { act() } }) {
-            VStack(spacing: 2) {
+            VStack(spacing: DDMediaRail.spacing) {
                 Group {
                     if id == "douyin.fit" {
                         DYFitCornerGlyph(inward: !autoFit)
@@ -4416,7 +4416,7 @@ struct DYUpstreamVideoPage: View {
                             .foregroundStyle(tint)
                     }
                 }
-                .frame(width: 34, height: 34)
+                .frame(width: DDMediaRail.itemBox, height: DDMediaRail.itemBox)
                 if !text.isEmpty {
                     Text(text).font(.caption2.weight(.medium)).monospacedDigit()
                         .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
