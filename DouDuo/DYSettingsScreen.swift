@@ -23,6 +23,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.portraitMixKey) private var feedPortraitMix = true
     @AppStorage(DYFeedExtras.maxDurationKey) private var feedMaxDuration = 120
     @AppStorage(DYCellDataMode.key) private var cellDataMode = DYCellDataMode.standard
+    @AppStorage(DYCellDataMode.liveAutoKey) private var cellLiveAuto = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @State private var cacheBytes: Int64?
@@ -33,7 +34,7 @@ struct DYSettingsScreen: View {
         switch cellDataMode {
         case .standard: return "540p 低码率档；当前视频往前备 18 秒，没划到的只取 4 秒。与原版一致。"
         case .saver: return "仍用 540p 低码率档，但只备 12 秒、没划到的取 3 秒，省掉快速划过时白下的部分。"
-        case .ultra: return "降到 360p 最低码率，只备 10 秒；推荐里的直播卡改成点按才播放。画面会比标准档糊一些。"
+        case .ultra: return "降到 360p 最低码率，只备 10 秒；直播默认仍自动播放，可在下面关掉。画面会比标准档糊一些。"
         }
     }
     private var ambientOn: Binding<Bool> {
@@ -146,6 +147,15 @@ struct DYSettingsScreen: View {
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("settings.cell.mode")
+                    }
+                    // 极省档下直播默认仍自动连（和原生一样），只想省视频的不用动；嫌直播费流量再关掉
+                    if cellDataMode == .ultra {
+                        DDSettingRow(icon: "play.rectangle.fill", tint: .pink,
+                                     title: "极省时直播也自动播",
+                                     subtitle: "关掉后，极省档刷到直播要先点一下才开始") {
+                            Toggle("极省时直播也自动播", isOn: $cellLiveAuto).labelsHidden().tint(accent)
+                                .accessibilityIdentifier("settings.cell.liveAuto")
+                        }
                     }
                 } header: { Text("流量") } footer: {
                     Text(cellDataModeHint)

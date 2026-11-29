@@ -33,8 +33,12 @@ enum DYStream {
     static var lookaheadSeconds: Double { DYNetPath.shared.cellular ? cellMode.lookahead : DYStreamPlan.lookaheadWiFi }
     /// 未划到的条的开头秒数（Wi-Fi 6 / 流量按三档）
     static var headSeconds: Double { DYNetPath.shared.cellular ? cellMode.head : DYStreamPlan.headSecondsWiFi }
-    /// 直播卡在当前网络下要不要一划到就自动连（极省：等用户点一下）
-    static var autoPlayLive: Bool { !DYNetPath.shared.cellular || cellMode != .ultra }
+    /// 直播卡在当前网络下要不要一划到就自动连：
+    /// 只有「用流量 + 极省 + 手动关掉自动播」才改成点按开始；进直播间（用户主动点进去）永远直接播
+    static var autoPlayLive: Bool {
+        guard DYNetPath.shared.cellular, cellMode == .ultra else { return true }
+        return DYCellDataMode.liveAutoInUltra
+    }
 
     static func url(for id: String) -> URL { URL(string: "\(scheme)://v/\(id)")! }
     /// 拖进度条的预览小图用：同一份缓存，但只读本地已有的，绝不联网、不开跳读窗口
@@ -85,7 +89,7 @@ enum DYStream {
 /// 用流量时的省流量强度（设置 → 流量）。只影响蜂窝网络，Wi-Fi 一律走标准参数。
 /// - standard：现状。≥540p 里码率最低的一档（多为 H.265）、当前条往前 18 秒、未划到的条只取 4 秒、预热下一条
 /// - saver：同档位，但窗口收紧到 12 秒 / 3 秒，且不预热下一条（划过去多等 1 秒左右）
-/// - ultra：档位降到 ≥360p 的最低码率（约再省 35%~50%）、窗口 10 秒 / 3 秒、不预热下一条、直播卡不自动连
+/// - ultra：档位降到 ≥360p 的最低码率（约再省 35%~50%）、窗口 10 秒 / 3 秒；直播默认仍自动连（可关）
 enum DYCellDataMode: String, CaseIterable, Identifiable {
     case standard
     case saver
@@ -94,6 +98,12 @@ enum DYCellDataMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static let key = "douyin_cell_data_mode_v1"
+    /// 极省档下也自动连直播（默认开；关掉后极省档刷到直播要手动点一下）
+    static let liveAutoKey = "douyin_cell_live_autoplay_v1"
+
+    static var liveAutoInUltra: Bool {
+        UserDefaults.standard.object(forKey: liveAutoKey) as? Bool ?? true
+    }
 
     static var current: DYCellDataMode {
         #if DEBUG

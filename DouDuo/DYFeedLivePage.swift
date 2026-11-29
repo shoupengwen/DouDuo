@@ -119,7 +119,7 @@ struct DYFeedLivePage: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("douyin.feed.live.play")
-                    Text("极省流量：直播需手动开始")
+                    Text("已关闭极省档直播自动播放")
                         .font(.caption2)
                         .foregroundStyle(fg.opacity(0.75))
                 }
