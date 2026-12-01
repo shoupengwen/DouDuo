@@ -2752,7 +2752,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     if let live = item.live {
                         DYFeedLivePage(item: item, live: live,
                                        isCurrent: isCurrentItem && web == nil && tab == .recommend && !overlayOpen && !showSettings,
-                                       insets: insets, onEnter: { enterFeedLive($0) })
+                                       insets: insets, onEnter: { enterFeedLive($0) },
+                                       onDislike: { dislike(item.id) }, onToast: { showToast($0) })
                     } else {
                         page(for: item, isCurrentItem: isCurrentItem)
                     }
@@ -3972,7 +3973,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     if let live = item.live {
                         DYFeedLivePage(item: item, live: live,
                                        isCurrent: audible && isCurrentItem && web == nil && !overlayOpen && !showSettings,
-                                       insets: insets, onEnter: { enterFeedLive($0) })
+                                       insets: insets, onEnter: { enterFeedLive($0) },
+                                       onDislike: { dislike(item.id) }, onToast: { showToast($0) })
                     } else {
                         page(for: item, isCurrentItem: isCurrentItem, audible: audible, interactive: interactive)
                     }
@@ -6495,7 +6497,7 @@ extension DYFeedModel {
 }
 
 /// 铺满/还原：两枚对角框，统一圆头笔画，不使用粗箭头。
-private struct DYFitCornerGlyph: Shape {
+struct DYFitCornerGlyph: Shape {
     var inward: Bool
     func path(in rect: CGRect) -> Path {
         var p = Path()

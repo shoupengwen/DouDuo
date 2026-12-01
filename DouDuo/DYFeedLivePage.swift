@@ -59,6 +59,9 @@ struct DYFeedLivePage: View {
     let isCurrent: Bool
     let insets: EdgeInsets
     let onEnter: (DYLiveRoom) -> Void
+    /// 「不感兴趣」：和视频页同一个回调（从推荐流里去掉这一条）
+    var onDislike: (() -> Void)? = nil
+    var onToast: ((String) -> Void)? = nil
     @StateObject private var player = VLCPlayerController()
     @State private var started = false
     @State private var sourceIndex = 0
@@ -70,6 +73,11 @@ struct DYFeedLivePage: View {
     /// 从预热拿来的那一路（有值时用它，不用自己的 player）
     @State private var warm: DYFeedLiveWarm.Handle?
     @AppStorage("douyin_muted_v1") private var muted = false
+    /// 铺满：和直播间 / 视频页共用同一个偏好键（进房、卡片、短视频三处一起变）
+    @AppStorage("douduo_live_fill_v1") private var fillScreen = true
+    /// 界面模式：简洁 / 极简 的视频页没有底部进度条，整列会贴得更低，这里跟着走
+    @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
     /// 正在跑的「把音量拉回来」循环：撤权 / 离开时必须取消（以前划走后它还会把直播声音拉回来 = 回响）
     @State private var restoreTask: Task<Void, Never>?
     /// 环境光跟视频共用设置（关 / 亮 / 中 / 暗 / 很暗）
@@ -130,14 +138,15 @@ struct DYFeedLivePage: View {
             // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
             if isCurrent, ambientLevel > 0 {
                 DYLiveAmbientBackdrop(controller: warm?.controller ?? player, active: isCurrent,
-                                      dim: DYVideoAmbient.dim, fillWidth: live.portrait)
+                                      dim: DYVideoAmbient.dim, fillWidth: fillScreen)
                     .id(warm?.roomID ?? "cold")
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("douyin.feed.live.ambient")
             }
             if isCurrent {
                 // 预热过（上一条时已在后台连上）就用那一路，划到就有画面；否则现连
-                DYFeedLiveVideo(controller: warm?.controller ?? player, warmView: warm?.view, portrait: live.portrait) {
+                DYFeedLiveVideo(controller: warm?.controller ?? player, warmView: warm?.view,
+                                portrait: live.portrait, fillWidth: fillScreen) {
                     guard shownAt > 0 else { return }
                     DYLiveModel.log("DDFEEDLIVE firstframe room=\(live.roomID.suffix(6)) wait=\(Int((CACurrentMediaTime() - shownAt) * 1000))ms src=\(sourceIndex) warm=\(warm != nil)")
                     shownAt = 0
@@ -174,17 +183,18 @@ struct DYFeedLivePage: View {
             .opacity(cleanScreen ? 0 : 1)
             .allowsHitTesting(!cleanScreen)
             .animation(.easeInOut(duration: 0.2), value: cleanScreen)
-            // 清屏入口：和视频页右侧栏同一条玻璃胶囊、同一个底部锚点与右边距，
-            // 划上划下时这颗键不跳位；清屏后点画面任意处恢复。
+            // 右侧操作列：和视频页同一套结构（竖向玻璃胶囊 + 下方「更多」圆钮），
+            // 底边锚点也走同一个公式，所以从视频划到直播卡时整列原地不动。
             if isCurrent, !cleanScreen {
                 VStack {
                     Spacer()
                     HStack(spacing: 0) {
                         Spacer()
-                        cleanRail
+                        railColumn
                     }
                     .padding(.trailing, DDMediaRail.trailing)
-                    .padding(.bottom, DDMediaRail.railBottom(safeBottom: insets.bottom))
+                    .padding(.bottom, DDMediaRail.railColumnBottom(safeBottom: insets.bottom,
+                                                                  usesRail: chromeMode.usesRail))
                 }
             }
         }
@@ -239,26 +249,96 @@ struct DYFeedLivePage: View {
         .accessibilityIdentifier("douyin.feed.live")
     }
 
-    /// 直播卡上的清屏键：套进视频页同款竖向玻璃胶囊（单颗），
-    /// 宽度、图标框、图标尺寸、垂直内边距全部取 DDMediaRail。
-    private var cleanRail: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
-        } label: {
-            Image(systemName: "eye.slash")
-                .font(.system(size: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
-                              weight: .regular, design: .rounded))
-                .foregroundStyle(fg)
-                .frame(width: DDMediaRail.itemBox, height: DDMediaRail.itemBox)
-                .contentShape(Rectangle())
+    /// 右侧操作列：和视频页同构——一根竖向玻璃胶囊（铺满 / 清屏）+ 下方独立「更多」圆钮。
+    /// 直播没有点赞 / 评论 / 收藏接口，这三项缺省；放进来的项与视频页同名同尺寸同落位，
+    /// 所以从视频划到直播卡，胶囊、「更多」、清屏键都不会跳位。
+    private var railColumn: some View {
+        VStack(spacing: theme.media.actionGroupSpacing) {
+            capsule
+            moreButton
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("清屏")
-        .accessibilityIdentifier("douyin.feed.live.clean")
+        .frame(width: DDMediaRail.columnWidth)
+    }
+
+    private var capsule: some View {
+        VStack(spacing: DDMediaRail.spacing) {
+            railIcon(identifier: "douyin.feed.live.fill",
+                     label: fillScreen ? "还原画面" : "铺满全屏") {
+                fillScreen.toggle()
+                onToast?(fillScreen ? "铺满：开" : "完整画面")
+            } glyph: {
+                DYFitCornerGlyph(inward: !fillScreen)
+                    .stroke(fg, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke, lineCap: .round, lineJoin: .round))
+                    .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
+            }
+            railIcon(identifier: "douyin.feed.live.clean", label: "清屏") {
+                withAnimation(.easeInOut(duration: 0.2)) { toggleCleanScreen?() }
+            } glyph: {
+                Image(systemName: "eye.slash")
+                    .font(.system(size: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
+                                  weight: .regular, design: .rounded))
+                    .foregroundStyle(fg)
+            }
+        }
         .padding(.vertical, DDMediaRail.verticalPadding)
         .frame(width: DDMediaRail.width(compact: hSize == .compact))
         .ddMediaGlassCapsule()
         .frame(width: DDMediaRail.columnWidth)
+    }
+
+    /// 胶囊里的一颗：图标框 34、无数字行（和视频页 railItem 的无文字项同一套量法）
+    private func railIcon<Glyph: View>(identifier: String, label: String,
+                                       action: @escaping () -> Void,
+                                       @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button(action: action) {
+            glyph()
+                .frame(width: DDMediaRail.itemBox, height: DDMediaRail.itemBox)
+                .frame(width: DDMediaRail.width(compact: hSize == .compact),
+                       height: DDMediaRail.plainItemHeight, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// 「更多」：和视频页同一颗 50pt 玻璃圆钮（图标 23、列宽 54），菜单里放直播能做的事
+    private var moreButton: some View {
+        Menu {
+            Button { enter() } label: { Label("进入直播间", systemImage: "play.rectangle") }
+                .accessibilityIdentifier("douyin.feed.live.enter.menu")
+            Button {
+                UIPasteboard.general.string = "https://live.douyin.com/\(live.webRid)"
+                onToast?("直播链接已复制")
+            } label: {
+                Label("复制直播链接", systemImage: "link")
+            }
+            if let onDislike {
+                Button(role: .destructive) { onDislike() } label: {
+                    Label("不感兴趣", systemImage: "hand.thumbsdown")
+                }
+                .accessibilityIdentifier("douyin.feed.live.dislike")
+            }
+            Section {
+                Toggle(isOn: $fillScreen) {
+                    Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("douyin.feed.live.fit")
+                Toggle(isOn: $muted) { Label("静音", systemImage: "speaker.slash") }
+                    .accessibilityIdentifier("douyin.feed.live.muted")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
+                .foregroundStyle(fg)
+                .frame(width: 50, height: 50)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+                .frame(width: DDMediaRail.columnWidth)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("douyin.feed.live.more")
     }
 
     private var enterButton: some View {

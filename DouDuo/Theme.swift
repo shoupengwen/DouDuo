@@ -161,6 +161,8 @@ enum DDMediaRail {
     static let columnWidth: CGFloat = 54
     /// 单个按钮的图标 / 点击框
     static let itemBox: CGFloat = 34
+    /// 无数字项（铺满 / 清屏 / 搜索）的整格高度，和视频页 railItem 的 36 一致
+    static let plainItemHeight: CGFloat = 36
     static let spacing: CGFloat = 2
     static let verticalPadding: CGFloat = 8
     /// 右边距，与视频页底部 HStack 的水平内边距同值
@@ -171,6 +173,11 @@ enum DDMediaRail {
     static func textBottom(safeBottom: CGFloat) -> CGFloat { max(safeBottom, 18) + 36 }
     /// 胶囊底部内边距 = 文案底 + 56（视频页把侧栏抬到文案上方，这里照抄）
     static func railBottom(safeBottom: CGFloat) -> CGFloat { max(safeBottom, 18) + 36 + 56 }
+    /// 整列（胶囊 + 下方「更多」）的底边。视频页：「更多」下沿贴在这个位置，胶囊再往上抬一个圆钮的高度；
+    /// 简洁 / 极简 没有底部进度条，整列贴得更低（+8 而不是 +36）。
+    static func railColumnBottom(safeBottom: CGFloat, usesRail: Bool) -> CGFloat {
+        max(safeBottom, 18) + (usesRail ? 8 : 36) + 56
+    }
     /// 清屏图标：eye.slash 横向字宽比心形 / 气泡大，按 0.8 缩才和别的图标视觉等重
     static func cleanGlyph(_ base: CGFloat) -> CGFloat { base * 0.8 }
 }

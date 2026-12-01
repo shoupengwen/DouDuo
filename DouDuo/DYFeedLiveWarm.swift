@@ -293,6 +293,8 @@ struct DYFeedLiveVideo: View {
     @ObservedObject var controller: VLCPlayerController
     let warmView: VLCPlayerUIView?
     let portrait: Bool
+    /// 铺满：跟视频页同一个偏好（关掉后画面缩到内容尺寸，四周露出环境光）
+    var fillWidth: Bool = true
     let onFirstFrame: () -> Void
     var body: some View {
         // 画面没铺满时把画面层缩到画面本身大小、居中：VLC 渲染层的留边不一定透明，
@@ -300,11 +302,11 @@ struct DYFeedLiveVideo: View {
         GeometryReader { g in
             let vs = controller.videoSize
             let fitted = vs.width > 1 && vs.height > 1
-                ? DYVideoFit.contentSize(container: g.size, videoAspect: vs.width / vs.height, fillWidth: true)
+                ? DYVideoFit.contentSize(container: g.size, videoAspect: vs.width / vs.height, fillWidth: fillWidth)
                 : g.size
             Group {
                 if let warmView { DYWarmLiveSurface(view: warmView) }
-                else { VLCPlayerSurface(controller: controller, fillWidth: true, letterbox: .clear) }
+                else { VLCPlayerSurface(controller: controller, fillWidth: fillWidth, letterbox: .clear) }
             }
             .frame(width: fitted.width, height: fitted.height)
             .position(x: g.size.width / 2, y: g.size.height / 2)
