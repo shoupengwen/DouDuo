@@ -2426,6 +2426,9 @@ private struct DYLiveRoomPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage(DYLiveBackgroundSound.storageKey) private var backgroundSound = false
+    /// 界面模式：简洁 / 极简 的视频页没有底部进度条，右侧整列贴得更低，直播预览也跟着走
+    @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
     let room: DYLiveRoom
     @ObservedObject var model: DYLiveModel
     let isCurrent: Bool
@@ -2618,8 +2621,9 @@ private struct DYLiveRoomPage: View {
                         cleanFloating(bottomInset: geo.safeAreaInsets.bottom, extra: 72)
                     }
                 } else {
-                    // 与推荐流里的直播卡同一套：下方居中「点击进入直播间」
-                    // 左下「直播中」小标签 + @主播 + 标题；不挡画面中间。
+                    // 与推荐流里的直播卡、视频页同一套：下方居中「点击进入直播间」，
+                    // 左下「直播中」小标签 + @主播 + 标题；右侧一根竖向玻璃胶囊（铺满 / 清屏）+ 下方「更多」圆钮。
+                    // 文案和整列的落位全部走 `DDMediaRail`，所以从推荐切到直播频道时按钮不会跳位。
                     VStack(spacing: 14) {
                         Spacer()
                         Button(action: model.enterRoom) {
@@ -2647,22 +2651,21 @@ private struct DYLiveRoomPage: View {
                         }
                         .themeShadow(.mediaLabel)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.trailing, hSize == .compact ? 62 : 0)
+                        .padding(.leading, DDMediaRail.textLeading)
+                        // 让出右侧整条操作列（54 + 右边距 12）再留 14 余量，标题不会压到胶囊
+                        .padding(.trailing, DDMediaRail.trailing + DDMediaRail.columnWidth + 14)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 28)
-                    .overlay(alignment: .topTrailing) {
-                        // 预览态顶栏只留铺满；右边距让开外屏右侧的时间 / 信号和摄像头
-                        if isCurrent {
-                            fillButton
-                                .padding(.top, topInset)
-                                .padding(.trailing, hSize == .compact ? 82 : 18)
-                        }
-                    }
+                    // 与视频页左下文案同一条基线：底边内边距走同一个公式
+                    .padding(.bottom, DDMediaRail.textBottom(safeBottom: geo.safeAreaInsets.bottom))
                     .overlay(alignment: .bottomTrailing) {
-                        if isCurrent {
-                            cleanFloating(bottomInset: geo.safeAreaInsets.bottom, extra: 96)
-                                .padding(.trailing, hSize == .compact ? 68 : 4)
+                        // 预览态右侧操作列：铺满 / 清屏收进胶囊，「更多」在下方，和视频页同构同落位
+                        if isCurrent, !model.clean {
+                            previewRailColumn
+                                .padding(.trailing, previewRailTrailing)
+                                .padding(.bottom, DDMediaRail.railColumnBottom(
+                                    safeBottom: geo.safeAreaInsets.bottom,
+                                    usesRail: chromeMode.usesRail))
+                                .modifier(DYRailReservedNudge())
                         }
                     }
                 }
@@ -2818,6 +2821,100 @@ private struct DYLiveRoomPage: View {
         }
         .ddMediaGlassCircle()
         .padding(.bottom, max(bottomInset, 12) + extra)
+    }
+
+    // MARK: - 预览态右侧操作列（与视频页 / 推荐里的直播卡同构）
+
+    /// 右边的让位：视频页在紧凑窗口把整列再左移 9pt，这里照抄，保证两页的右边缘重合。
+    private var previewRailTrailing: CGFloat {
+        DDMediaRail.trailing + (hSize == .compact ? 9 : 0)
+    }
+
+    /// 竖向玻璃胶囊（铺满 / 清屏）+ 下方独立「更多」圆钮。
+    /// 尺寸、间距、底部锚点全部由 `DDMediaRail` 提供，和视频页的侧栏同一套量法：
+    /// 从推荐切到直播频道，胶囊、「更多」、清屏键都停在原来的位置。
+    private var previewRailColumn: some View {
+        VStack(spacing: theme.media.actionGroupSpacing) {
+            VStack(spacing: DDMediaRail.spacing) {
+                previewRailIcon(identifier: "live.room.fill",
+                                label: model.fillScreen ? "还原画面" : "铺满全屏") {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() }
+                } glyph: {
+                    DYFitCornerGlyph(inward: !model.fillScreen)
+                        .stroke(foreground, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke,
+                                                               lineCap: .round, lineJoin: .round))
+                        .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
+                }
+                previewRailIcon(identifier: "live.room.clean", label: "清屏") {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
+                } glyph: {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
+                                      weight: .regular, design: .rounded))
+                        .foregroundStyle(foreground)
+                }
+            }
+            .padding(.vertical, DDMediaRail.verticalPadding)
+            .frame(width: DDMediaRail.width(compact: hSize == .compact))
+            .ddMediaGlassCapsule()
+            .frame(width: DDMediaRail.columnWidth)
+            previewMoreButton
+        }
+        .frame(width: DDMediaRail.columnWidth)
+    }
+
+    /// 胶囊里的一颗：图标框 34、整格 36，和视频页无数字项同一套量法
+    private func previewRailIcon<Glyph: View>(identifier: String, label: String,
+                                              action: @escaping () -> Void,
+                                              @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button(action: action) {
+            glyph()
+                .frame(width: DDMediaRail.itemBox, height: DDMediaRail.itemBox)
+                .frame(width: DDMediaRail.width(compact: hSize == .compact),
+                       height: DDMediaRail.plainItemHeight, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// 「更多」：和视频页同一颗 50pt 玻璃圆钮（图标 23、列宽 54）。
+    /// 预览态没有底部输入栏，这里放直播能做的事；进房后仍用输入栏末尾那颗「更多」。
+    private var previewMoreButton: some View {
+        Menu {
+            Button { model.enterRoom() } label: { Label("进入直播间", systemImage: "play.rectangle") }
+                .accessibilityIdentifier("live.room.enter.menu")
+            Button {
+                UIPasteboard.general.string = "https://live.douyin.com/\(room.webRid)"
+            } label: {
+                Label("复制直播链接", systemImage: "link")
+            }
+            Section {
+                Toggle(isOn: $model.fillScreen) {
+                    Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("live.room.fit")
+                Toggle(isOn: $model.muted) { Label("静音", systemImage: "speaker.slash") }
+                    .accessibilityIdentifier("live.room.muted")
+            }
+            Section {
+                Button("重新连接", systemImage: "arrow.clockwise", action: model.retry)
+                Button("官网互动（礼物）", systemImage: "safari") { onWeb(room.webURL) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
+                .foregroundStyle(foreground)
+                .frame(width: 50, height: 50)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+                .frame(width: DDMediaRail.columnWidth)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel("更多")
+        .accessibilityIdentifier("live.room.more")
     }
 
     /// 退出直播间：官方直播间同款的小 × 圆钮（不再是「返回」胶囊）
