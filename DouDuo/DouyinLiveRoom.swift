@@ -2557,14 +2557,16 @@ private struct DYLiveRoomPage: View {
                                     DYLiveChatOverlay(messages: messages, ticker: ticker,
                                                       rows: geo.size.width > geo.size.height ? 5 : 8)
                                 }
-                                // 底部一排（官方同款）：输入框（表情在框里）· 礼物 · 转发 · 更多。底对齐：表情面板展开时别的按钮不跟着飘上去
-                                HStack(alignment: .bottom, spacing: 10) {
+                                // 底部一排：输入框（表情在框里）· 礼物 · 转发 · 清屏（眼睛）· 更多。
+                                // 清屏原本是右下角一颗浮动圆钮，和「更多」挤在一起；现在收进这一排，跟在转发右边。
+                                // 底对齐：表情面板展开时别的按钮不跟着飘上去
+                                HStack(alignment: .bottom, spacing: 8) {
                                     input
                                     // 送礼物要花抖币：打开这一间的官网页面，用抖音自己的送礼和支付确认流程，App 不代发
                                     Button { onWeb(room.webURL) } label: {
                                         Image(systemName: "gift.fill").font(.system(size: 19, weight: .semibold))
                                             .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.55))
-                                            .frame(width: 44, height: 44).ddMediaGlassCircle()
+                                            .frame(width: 40, height: 40).ddMediaGlassCircle()
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("送礼物（打开官网直播间）")
@@ -2572,11 +2574,18 @@ private struct DYLiveRoomPage: View {
                                     ShareLink(item: room.webURL, subject: Text(room.owner),
                                               message: Text(room.title.isEmpty ? "\(room.owner) 正在直播" : "\(room.owner) 正在直播：\(room.title)")) {
                                         Image(systemName: "arrowshape.turn.up.right.fill").font(.system(size: 18, weight: .semibold))
-                                            .frame(width: 44, height: 44).ddMediaGlassCircle()
+                                            .frame(width: 40, height: 40).ddMediaGlassCircle()
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("转发直播间")
                                     .accessibilityIdentifier("live.room.share")
+                                    // 清屏（眼前一黑那只眼睛）：和转发同一颗玻璃圆钮，紧挨在它右边
+                                    DDCleanScreenButton(fg: foreground, diameter: 40,
+                                                        glyph: theme.media.actionGlyphSize * 0.8,
+                                                        identifier: "live.room.clean") {
+                                        withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
+                                    }
+                                    .ddMediaGlassCircle()
                                     Menu {
                                     Button("清屏", systemImage: "rectangle") { model.clean = true }
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)
@@ -2597,7 +2606,9 @@ private struct DYLiveRoomPage: View {
                                         .accessibilityIdentifier("live.room.split")
                                     Button("重新连接", systemImage: "arrow.clockwise", action: model.retry)
                                     Button("官网互动（礼物）", systemImage: "safari") { onWeb(room.webURL) }
-                                    } label: { Image(systemName: "ellipsis").font(.title2).frame(width: 44, height: 44).ddMediaGlassCircle() }
+                                    } label: { Image(systemName: "ellipsis")
+                                        .font(.system(size: 19, weight: .regular))
+                                        .frame(width: 40, height: 40).ddMediaGlassCircle() }
                                     .accessibilityIdentifier("live.room.more")
                                 }
                             }
@@ -2616,10 +2627,6 @@ private struct DYLiveRoomPage: View {
                     .padding(.bottom, DYLiveKeyboardLayout.bottomPadding(
                         safeBottom: geo.safeAreaInsets.bottom,
                         keyboardOverlap: isCurrent ? keyboardOverlap : 0))
-                    // 清屏键：右侧靠底，和视频页侧栏同一个位置（顶栏只剩铺满）
-                    .overlay(alignment: .bottomTrailing) {
-                        cleanFloating(bottomInset: geo.safeAreaInsets.bottom, extra: 72)
-                    }
                 } else {
                     // 与推荐流里的直播卡、视频页同一套：下方居中「点击进入直播间」，
                     // 左下「直播中」小标签 + @主播 + 标题；右侧一根竖向玻璃胶囊（铺满 / 清屏）+ 下方「更多」圆钮。
@@ -2811,17 +2818,7 @@ private struct DYLiveRoomPage: View {
         .accessibilityIdentifier("live.room.fill")
     }
 
-    /// 清屏：与视频页右侧栏的清屏键同一套尺寸和落位（右侧靠底、玻璃圆钮、17pt 图标）。
-    /// 之前和铺满按钮一起挤在顶栏，位置/大小都跟视频页对不上；顶栏现在只留铺满。
-    private func cleanFloating(bottomInset: CGFloat, extra: CGFloat) -> some View {
-        DDCleanScreenButton(fg: theme.media.onMedia.color(for: scheme),
-                            glyph: DDMediaRail.cleanGlyph(theme.media.actionGlyphSize),
-                            identifier: "live.room.clean") {
-            withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
-        }
-        .ddMediaGlassCircle()
-        .padding(.bottom, max(bottomInset, 12) + extra)
-    }
+    /// 清屏不再用浮动圆钮：进房后它排在底部输入栏「转发」右边，和礼物 / 转发 / 更多同一颗玻璃圆钮。
 
     // MARK: - 预览态右侧操作列（与视频页 / 推荐里的直播卡同构）
 
