@@ -2576,16 +2576,16 @@ private struct DYLiveRoomPage: View {
                                     DYLiveChatOverlay(messages: messages, ticker: ticker,
                                                       rows: geo.size.width > geo.size.height ? 5 : 8)
                                 }
-                                // 底部一排：输入框（表情在框里）· 礼物 · 转发 · 清屏（眼睛）· 更多。
-                                // 清屏原本是右下角一颗浮动圆钮，和「更多」挤在一起；现在收进这一排，跟在转发右边。
+                                // 底部一排（官方同款）：输入框（表情在框里）· 礼物 · 转发 · 更多。
+                                // 清屏不在这排：右滑一次清屏、左滑恢复、更多里也有「清屏」，无需单独一颗眼睛。
                                 // 底对齐：表情面板展开时别的按钮不跟着飘上去
-                                HStack(alignment: .bottom, spacing: 8) {
+                                HStack(alignment: .bottom, spacing: 10) {
                                     input
                                     // 送礼物要花抖币：打开这一间的官网页面，用抖音自己的送礼和支付确认流程，App 不代发
                                     Button { onWeb(room.webURL) } label: {
                                         Image(systemName: "gift.fill").font(.system(size: 19, weight: .semibold))
                                             .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.55))
-                                            .frame(width: 40, height: 40).ddMediaGlassCircle()
+                                            .frame(width: 44, height: 44).ddMediaGlassCircle()
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("送礼物（打开官网直播间）")
@@ -2593,18 +2593,11 @@ private struct DYLiveRoomPage: View {
                                     ShareLink(item: room.webURL, subject: Text(room.owner),
                                               message: Text(room.title.isEmpty ? "\(room.owner) 正在直播" : "\(room.owner) 正在直播：\(room.title)")) {
                                         Image(systemName: "arrowshape.turn.up.right.fill").font(.system(size: 18, weight: .semibold))
-                                            .frame(width: 40, height: 40).ddMediaGlassCircle()
+                                            .frame(width: 44, height: 44).ddMediaGlassCircle()
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("转发直播间")
                                     .accessibilityIdentifier("live.room.share")
-                                    // 清屏（眼前一黑那只眼睛）：和转发同一颗玻璃圆钮，紧挨在它右边
-                                    DDCleanScreenButton(fg: foreground, diameter: 40,
-                                                        glyph: theme.media.actionGlyphSize * 0.8,
-                                                        identifier: "live.room.clean") {
-                                        withAnimation(.easeInOut(duration: 0.2)) { model.clean = true }
-                                    }
-                                    .ddMediaGlassCircle()
                                     Menu {
                                     Button("清屏", systemImage: "rectangle") { model.clean = true }
                                     Toggle("清屏时保留弹幕", systemImage: "text.bubble", isOn: $keepChatWhenClean)
@@ -2628,8 +2621,8 @@ private struct DYLiveRoomPage: View {
                                     Button("重新连接", systemImage: "arrow.clockwise", action: model.retry)
                                     Button("官网互动（礼物）", systemImage: "safari") { onWeb(room.webURL) }
                                     } label: { Image(systemName: "ellipsis")
-                                        .font(.system(size: 19, weight: .regular))
-                                        .frame(width: 40, height: 40).ddMediaGlassCircle() }
+                                        .font(.system(size: 21).weight(.regular))
+                                        .frame(width: 44, height: 44).ddMediaGlassCircle() }
                                     .accessibilityIdentifier("live.room.more")
                                 }
                             }
