@@ -2386,7 +2386,7 @@ struct PlayerPage: View {
 
     /// 画中画 / 后台
     private var inPictureInPicture: Bool {
-        pictureInPicture.active || pictureInPicture.starting || UIApplication.shared.applicationState != .active
+        pictureInPicture.active || UIApplication.shared.applicationState != .active
     }
 
     /// 画中画里播完：在同一个 AVPlayer 上 replaceCurrentItem，不换页、不换画面层。
@@ -2396,7 +2396,7 @@ struct PlayerPage: View {
         guard onEnded != nil, let nextOf = pipNext ?? pipNextEnv, vlc == nil, let p = player else { return false }
         let curID = pipItemID ?? id
         guard let next = nextOf(curID), let u = next.play.flatMap(URL.init(string:)) else { return false }
-        let item = AVPlayerItem(asset: DYStream.asset(u))
+        let item = AVPlayerItem(asset: DYMedia.asset(u))
         item.preferredForwardBufferDuration = 6
         // 声音交回 AVPlayer：无缝引擎绑的是「这一条」的音频流，换片源后不跟。
         // 交不回去（引擎直连模式）就先把引擎停掉，免得新旧两路声音叠在一起。
