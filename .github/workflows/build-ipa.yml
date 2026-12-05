@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
           test -n "$APP" || { echo "找不到 .app"; exit 1; }
-          VER="$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}' | tr -d '"')"
+          VER="$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -1 | awk '{print $2}' | tr -d '"' | tr -d '\r')"
           IPA="DouDuo-${VER}-unsigned.ipa"
           rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
