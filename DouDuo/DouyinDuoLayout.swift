@@ -563,12 +563,44 @@ private struct DYBottomSheetPresenter<Panel: View>: ViewModifier {
     let hidesStatusBar: Bool
     @ViewBuilder var panel: () -> Panel
 
+    /// 面板比页面上的原生工具栏晚一拍出现。
+    /// 工具栏挂在窗口层（高于 fullScreenCover），它收起要一两帧；面板若同时升起，
+    /// 观众就会看到「赞/评/藏/享那一列还浮在评论上面，然后才慢慢消失」。
+    /// 先让工具栏收完，再把面板推上来。
+    @State private var presented = false
+    @State private var pendingShow: DispatchWorkItem?
+    private static var chromeDismissDelay: Double { 0.12 }
+
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $isPresented) {
-            DYEdgeBottomPanel(kind: kind, panel: panel)
-                .presentationBackground(.clear)
-                .dyCommentStatusVisibility(hidden: hidesStatusBar)
-        }
+        content
+            .fullScreenCover(isPresented: Binding(get: { presented },
+                                                  set: { shown in
+                                                      presented = shown
+                                                      if !shown, isPresented { isPresented = false }
+                                                  })) {
+                DYEdgeBottomPanel(kind: kind, panel: panel)
+                    .presentationBackground(.clear)
+                    .dyCommentStatusVisibility(hidden: hidesStatusBar)
+            }
+            .onChange(of: isPresented) { _, want in
+                pendingShow?.cancel()
+                pendingShow = nil
+                if want {
+                    guard !presented else { return }
+                    let work = DispatchWorkItem {
+                        if isPresented { presented = true }
+                    }
+                    pendingShow = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.chromeDismissDelay, execute: work)
+                } else {
+                    presented = false
+                }
+            }
+            .onAppear { if isPresented, !presented { presented = true } }
+            .onDisappear {
+                pendingShow?.cancel()
+                pendingShow = nil
+            }
     }
 }
 
@@ -851,7 +883,7 @@ struct DYCommentPlayerLayout<Video: View>: View {
             .onChange(of: layout.resident && layout.sideBySide, initial: true) { _, bookFold in
                 bookFoldComments = bookFold
             }
-            .animation(!searchPresented && layout.sideBySide ? .snappy : nil, value: showComments)
+            .animation(!searchPresented && layout.sideBySide ? .snappy.delay(0.1) : nil, value: showComments)
             .animation(searchPresented ? nil : .snappy, value: layout.resident)
             .modifier(DYInlineCommentOverlay(placement: placement, bridge: bridge, aweme: commentItem,
                                              focus: focus, onClose: { showComments = false }))

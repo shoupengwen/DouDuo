@@ -155,7 +155,7 @@ struct DYCommentStage<Feed: View, Author: View>: View {
         }
         .background((layout.resident ? Color.black : theme.media.strongScrim.color(for: scheme)).ignoresSafeArea())
         .animation(showSearch ? nil : .snappy, value: layout.resident)
-        .animation(!showSearch && layout.sideBySide ? .snappy : nil, value: showComments)
+        .animation(!showSearch && layout.sideBySide ? .snappy.delay(0.1) : nil, value: showComments)
         .animation(showSearch ? nil : .snappy, value: authorPane?.id)
         .modifier(DYInlineCommentOverlay(placement: placement, bridge: bridge, aweme: aweme,
                                          onClose: { showComments = false }))
