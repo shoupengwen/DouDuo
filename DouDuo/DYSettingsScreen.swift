@@ -26,6 +26,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYCellDataMode.liveAutoKey) private var cellLiveAuto = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYLiveCleanChat.storageKey) private var cleanKeepChat = true
     @State private var cacheBytes: Int64?
 
     private var accent: Color { theme.accent.color(for: scheme) }
@@ -86,6 +87,12 @@ struct DYSettingsScreen: View {
                         .labelsHidden()
                         .disabled(!danmakuEnabled)
                         .accessibilityIdentifier("douyin.danmaku.density")
+                    }
+                    // 直播清屏（眼睛）后画面只剩视频。官方连评论一起清；这里可以留着继续看聊天
+                    DDSettingRow(icon: "eye.slash", tint: .mint, title: "清屏时保留弹幕",
+                                 subtitle: "直播清屏后仍显示评论；关掉就和官方一样只剩画面") {
+                        Toggle("清屏时保留弹幕", isOn: $cleanKeepChat).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.live.cleanChat")
                     }
                     DDSettingRow(icon: "pip.enter", tint: .indigo, title: "离开应用时自动画中画") {
                         Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(accent)

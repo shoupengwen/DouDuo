@@ -1220,6 +1220,11 @@ enum DYLiveBackgroundSound {
     static let storageKey = "douyin_live_background_sound_v1"
 }
 
+/// 清屏（眼睛）时是否把弹幕留在画面上：官方清屏是一律清空，这里给个开关，默认留着。
+enum DYLiveCleanChat {
+    static let storageKey = "douyin_live_clean_keep_chat_v1"
+}
+
 /// 直播前后台和房间遮挡的纯判断。播放器实例仍只有一个。
 /// 后台声音开或关共用 `resume`。设置只决定出声，不另起一套重连。
 struct DYLivePlaybackGate {
@@ -2426,6 +2431,8 @@ private struct DYLiveRoomPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage(DYLiveBackgroundSound.storageKey) private var backgroundSound = false
+    /// 清屏时是否保留弹幕（底部评论 / 进场提示）
+    @AppStorage(DYLiveCleanChat.storageKey) private var keepChatWhenClean = true
     /// 界面模式：简洁 / 极简 的视频页没有底部进度条，右侧整列贴得更低，直播预览也跟着走
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
@@ -2517,21 +2524,33 @@ private struct DYLiveRoomPage: View {
                 if !isCurrent {
                     Color.clear.allowsHitTesting(false)
                 } else if model.clean {
-                    // 清屏：界面上什么都不留（官方同款），点任意处或左滑恢复，再右滑退出
+                    // 清屏：顶栏 / 底部栏 / 操作列全收走（官方同款），点任意处或左滑恢复，再右滑退出。
+                    // 只有弹幕按开关保留：默认留着，这样清屏后还能继续看聊天；关掉就和官方一样只剩画面。
+                    let chatRows = geo.size.width > geo.size.height ? 5 : 8
+                    let hasChat = !messages.isEmpty || ticker != nil
                     Button { withAnimation(.easeInOut(duration: 0.2)) { model.clean = false } } label: {
-                        ZStack {
+                        ZStack(alignment: .bottomLeading) {
                             Color.clear.contentShape(Rectangle())
+                            if keepChatWhenClean, hasChat {
+                                DYLiveChatOverlay(messages: messages, ticker: ticker, rows: chatRows)
+                                    .padding(.leading, 12)
+                                    .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 52)
+                            }
                             VStack {
                                 Spacer()
-                                Text("轻点画面恢复界面")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .padding(.horizontal, 14).padding(.vertical, 8)
-                                    .background(Capsule().fill(.black.opacity(0.35)))
-                                    .themeShadow(.mediaLabel)
-                                    .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 40)
-                                    .opacity(cleanHintVisible ? 1 : 0)
-                                    .allowsHitTesting(false)
+                                HStack {
+                                    Spacer()
+                                    Text("轻点画面恢复界面")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                        .padding(.horizontal, 14).padding(.vertical, 8)
+                                        .background(Capsule().fill(.black.opacity(0.35)))
+                                        .themeShadow(.mediaLabel)
+                                        .opacity(cleanHintVisible ? 1 : 0)
+                                        .allowsHitTesting(false)
+                                    Spacer()
+                                }
+                                .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 16)
                             }
                         }
                         .task {
@@ -2588,6 +2607,8 @@ private struct DYLiveRoomPage: View {
                                     .ddMediaGlassCircle()
                                     Menu {
                                     Button("清屏", systemImage: "rectangle") { model.clean = true }
+                                    Toggle("清屏时保留弹幕", systemImage: "text.bubble", isOn: $keepChatWhenClean)
+                                        .accessibilityIdentifier("live.room.clean.keepChat")
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)
                                     Toggle("后台播放", systemImage: "speaker.wave.2", isOn: $backgroundSound)
                                         .accessibilityIdentifier("live.room.backgroundSound")
@@ -2894,6 +2915,8 @@ private struct DYLiveRoomPage: View {
                 .accessibilityIdentifier("live.room.fit")
                 Toggle(isOn: $model.muted) { Label("静音", systemImage: "speaker.slash") }
                     .accessibilityIdentifier("live.room.muted")
+                Toggle(isOn: $keepChatWhenClean) { Label("清屏时保留弹幕", systemImage: "text.bubble") }
+                    .accessibilityIdentifier("live.room.clean.keepChat")
             }
             Section {
                 Button("重新连接", systemImage: "arrow.clockwise", action: model.retry)
