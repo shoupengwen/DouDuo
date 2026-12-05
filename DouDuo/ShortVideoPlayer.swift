@@ -395,6 +395,8 @@ struct PlayerPage: View {
     }
     @Environment(\.dyOfflineVideoPlayback) private var offlineVideoContext
     @Environment(\.duoCleanScreen) private var cleanScreen
+    /// 清屏（沉浸）时是否继续飘弹幕：默认关，清屏就是纯画面；设置 → 播放里可开
+    @AppStorage("douyin_video_clean_danmaku_v1") private var cleanKeepDanmaku = false
     /// 沉浸状态下点一下画面，临时唤出暂停 / 退出两颗按钮；几秒后自己收回去。
     @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
     @Environment(\.duoContentInsets) private var chromeInsets
@@ -689,7 +691,7 @@ struct PlayerPage: View {
                     .animation(commentReduceMotion ? nil : .snappy, value: showsVideoAboveComments)
                 }
             }
-            if !cleanScreen && isActive && !touchpadEngaged && (!danmaku.isEmpty || dmStress) {
+            if isActive && !touchpadEngaged && (!danmaku.isEmpty || dmStress) && (!cleanScreen || cleanKeepDanmaku) {
                 DYDanmakuLayer(items: danmaku, clock: dmClock, topInset: topInset)
             }
             // 手势层铺满整页（含视频上下黑边）：横滑快进 / 单击 / 双击 / 长按，竖滑漏给分页

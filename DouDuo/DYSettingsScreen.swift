@@ -27,6 +27,7 @@ struct DYSettingsScreen: View {
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYLiveCleanChat.storageKey) private var cleanKeepChat = true
+    @AppStorage("douyin_video_clean_danmaku_v1") private var videoCleanKeepDanmaku = false
     @State private var cacheBytes: Int64?
 
     private var accent: Color { theme.accent.color(for: scheme) }
@@ -88,10 +89,15 @@ struct DYSettingsScreen: View {
                         .disabled(!danmakuEnabled)
                         .accessibilityIdentifier("douyin.danmaku.density")
                     }
-                    // 直播清屏（眼睛）后画面只剩视频。官方连评论一起清；这里可以留着继续看聊天
-                    DDSettingRow(icon: "eye.slash", tint: .mint, title: "清屏时保留弹幕",
-                                 subtitle: "直播清屏后仍显示评论；关掉就和官方一样只剩画面") {
-                        Toggle("清屏时保留弹幕", isOn: $cleanKeepChat).labelsHidden().tint(accent)
+                    // 清屏分两种画面：短视频的飞行弹幕、直播的评论区。分开两个开关，互不影响
+                    DDSettingRow(icon: "eye.slash", tint: .mint, title: "视频清屏时保留弹幕",
+                                 subtitle: "按清屏键进入沉浸后，飞行弹幕仍然飘；默认关，清屏就是纯画面") {
+                        Toggle("视频清屏时保留弹幕", isOn: $videoCleanKeepDanmaku).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.video.cleanChat")
+                    }
+                    DDSettingRow(icon: "text.bubble", tint: .blue, title: "直播清屏时保留评论",
+                                 subtitle: "直播清屏后仍显示评论和进场提示；关掉就和官方一样只剩画面") {
+                        Toggle("直播清屏时保留评论", isOn: $cleanKeepChat).labelsHidden().tint(accent)
                             .accessibilityIdentifier("settings.live.cleanChat")
                     }
                     DDSettingRow(icon: "pip.enter", tint: .indigo, title: "离开应用时自动画中画") {

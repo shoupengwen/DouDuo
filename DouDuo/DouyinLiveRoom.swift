@@ -2600,7 +2600,7 @@ private struct DYLiveRoomPage: View {
                                     .accessibilityIdentifier("live.room.share")
                                     Menu {
                                     Button("清屏", systemImage: "rectangle") { model.clean = true }
-                                    Toggle("清屏时保留弹幕", systemImage: "text.bubble", isOn: $keepChatWhenClean)
+                                    Toggle("清屏时保留评论", systemImage: "text.bubble", isOn: $keepChatWhenClean)
                                         .accessibilityIdentifier("live.room.clean.keepChat")
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)
                                     Toggle("后台播放", systemImage: "speaker.wave.2", isOn: $backgroundSound)
@@ -2912,7 +2912,7 @@ private struct DYLiveRoomPage: View {
                 .accessibilityIdentifier("live.room.fit")
                 Toggle(isOn: $model.muted) { Label("静音", systemImage: "speaker.slash") }
                     .accessibilityIdentifier("live.room.muted")
-                Toggle(isOn: $keepChatWhenClean) { Label("清屏时保留弹幕", systemImage: "text.bubble") }
+                Toggle(isOn: $keepChatWhenClean) { Label("清屏时保留评论", systemImage: "text.bubble") }
                     .accessibilityIdentifier("live.room.clean.keepChat")
             }
             Section {
