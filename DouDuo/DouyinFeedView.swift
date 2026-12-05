@@ -1768,6 +1768,10 @@ extension EnvironmentValues {
     @Entry var duoCleanScreen = false
     /// 沉浸（清屏）开关。清屏后所有界面元素收起，点一下画面才把它们临时唤出来。
     @Entry var duoCleanScreenToggle: (() -> Void)? = nil
+    /// 画中画 / 后台里连播：给当前 id，返回信息流里的下一条（直播、图集不接）
+    @Entry var dyPiPNext: ((String) -> DYAweme?)? = nil
+    /// 画中画里已经页内换过片源：回前台把分页器同步到这一条
+    @Entry var dyPiPAdvanced: ((String) -> Void)? = nil
 }
 
 
@@ -2796,6 +2800,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                            moreExtras: extras,
                            onEnded: { playNext(after: item.id) })
             .environment(\.dyOfflineVideoPlayback, offlinePlaybackContext(for: item))
+            .environment(\.dyPiPNext, { self.pipNextItem(after: $0) })
+            .environment(\.dyPiPAdvanced, { self.adoptPiPAdvance($0) })
     }
 
     private func rateTitle(_ r: Double) -> String { r == 1 ? "正常速度" : String(format: "%g 倍速", r) }
@@ -4019,6 +4025,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                endChannelDrag(translation: dx, predicted: predicted, width: width, cancelled: cancelled)
                            } : nil)
             .environment(\.dyOfflineVideoPlayback, offlinePlaybackContext(for: item))
+            .environment(\.dyPiPNext, { self.pipNextItem(after: $0) })
+            .environment(\.dyPiPAdvanced, { self.adoptPiPAdvance($0) })
     }
 
     /// 经典顶栏「更多」：铺满宽度 / 静音 / 听书 / 自动连播在表层，其余全在设置页（刷新推荐 / 弹幕 / 界面不在这里重复）。

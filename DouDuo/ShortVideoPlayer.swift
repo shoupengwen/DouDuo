@@ -395,6 +395,9 @@ struct PlayerPage: View {
     }
     @Environment(\.dyOfflineVideoPlayback) private var offlineVideoContext
     @Environment(\.duoCleanScreen) private var cleanScreen
+    /// 画中画里连播要用的两条回调（由推荐流注入；没有就退回原来的「切页」）
+    @Environment(\.dyPiPNext) private var pipNextEnv
+    @Environment(\.dyPiPAdvanced) private var pipAdvancedEnv
     /// 清屏（沉浸）时是否继续飘弹幕：默认关，清屏就是纯画面；设置 → 播放里可开
     @AppStorage("douyin_video_clean_danmaku_v1") private var cleanKeepDanmaku = false
     /// 沉浸状态下点一下画面，临时唤出暂停 / 退出两颗按钮；几秒后自己收回去。
@@ -411,6 +414,10 @@ struct PlayerPage: View {
     /// 还没轮到播就被回收时，把播放器还给预热池（返回 true = 池子收下了，这里不销毁）
     var returnPlayer: ((AVPlayer) -> Bool)? = nil
     let onEnded: (() -> Void)?
+    /// 画中画 / 后台里连播：给这一条 id，返回下一条（顺序由信息流决定）；nil = 后面没得接
+    var pipNext: ((String) -> DYAweme?)? = nil
+    /// 回前台时把分页器同步到画中画里已经前进到的那一条
+    var onPiPAdvanced: ((String) -> Void)? = nil
     let onDoubleTap: (() -> Void)?
     let onSavePosition: (Double) -> Void
     /// 竖屏时视频比屏幕窄（左右黑边）→ 放大铺满宽度；关掉则保持完整画面（上下留边）
@@ -527,6 +534,10 @@ struct PlayerPage: View {
     @State private var stallReasonGuard: NSKeyValueObservation?
     @State private var unstallCount = 0
     @State private var endObserver: NSObjectProtocol?
+    /// 画中画里页内前进到的那一条：不换页、只换片源，PiP 绑定的画面层才跟得走
+    @State private var pipItemID: String?
+    /// 回前台要同步给分页器的 id（页内前进过才有值）
+    @State private var pipRestoreID: String?
     @State private var barWidth: CGFloat = 1
     @State private var vlc: VLCPlayerController?        // AVPlayer 起播失败 → VLC 软解兜底
     @State private var vlcURL: URL?
@@ -586,6 +597,8 @@ struct PlayerPage: View {
     }
 
     private func savePosition(_ seconds: Double) {
+        // 画中画里已经页内前进到别的视频：这里的进度不属于本页的 id，记了会串条
+        guard pipItemID == nil else { return }
         // A restored video may be closed before AVPlayer lands on the saved frame.
         // Always preserve the intended position while that seek is in flight.
         onSavePosition(pendingOfflineSeek ?? seconds)
@@ -1455,6 +1468,8 @@ struct PlayerPage: View {
     private func bindSeamlessAudio(to p: AVPlayer, initialPos: Double?, active: Bool, playing: Bool) {
         seamAudio.onBackgroundEnded = { [weak p] in
             guard let p, player === p, canControlPlayback, isPlaying else { return }
+            // 画中画 / 后台：不切页，换片源接着放（切页会把 PiP 的画面层带走，只剩声音）
+            if inPictureInPicture, pipAdvance() { return }
             noteSavedPlayback(completed: true)
             if completeOfflinePlayback() { return }
             if let onEnded { onEnded() }
@@ -2122,6 +2137,15 @@ struct PlayerPage: View {
         // The registration closure can outlive the view value from onAppear.
         // Read the live state so a previously visible clip cannot resume.
         guard canControlPlayback else { return }
+        if let advanced = pipRestoreID {
+            pipRestoreID = nil
+            pictureInPicture.returnToInline()
+            // 这条已经交给分页器了：本页停住，别再出声，也别把它的进度记到原来的 id 上
+            pauseInlineForBackground()
+            (onPiPAdvanced ?? pipAdvancedEnv)?(advanced)
+            DYLiveModel.log("DDPIPBACK \(advanced.suffix(4))")
+            return
+        }
         if pictureInPicture.active {
             userPaused = (player?.rate ?? 0) == 0
             isPlaying = !userPaused
@@ -2264,8 +2288,8 @@ struct PlayerPage: View {
                 let pos = seamAudio.currentMediaTime ?? t.seconds
                 if !seeking && pendingOfflineSeek == nil { current = pos }
                 if !firstFrame, t.seconds > 0.02 { firstFrame = true }
-                recordOfflinePosition(pos)
-                if p.rate > 0, t.seconds >= playbackRecordThreshold { noteSavedPlayback(completed: false) }
+                if pipItemID == nil { recordOfflinePosition(pos) }
+                if pipItemID == nil, p.rate > 0, t.seconds >= playbackRecordThreshold { noteSavedPlayback(completed: false) }
                 // 往回跳检测：当前页播放中时间倒退（非用户拖动/循环）就记一笔，用来验证「回弹一帧」是否还在
                 if isActive, !seeking, p.rate > 0, lastTick > 0.3, t.seconds + 0.12 < lastTick, t.seconds > 0.05 {
                     DYLiveModel.log("DDBACKJUMP \(id.suffix(6)) \(String(format: "%.2f→%.2f", lastTick, t.seconds))")
@@ -2281,13 +2305,13 @@ struct PlayerPage: View {
                 }
                 // 报给下载的播放位置用 currentTime()，不用回调参数 t：跳转还没落地时 t 仍是跳之前的旧位置（还在往前走），
                 // 会把 seekTo 刚设好的落点覆盖回去 → 下载以为还在开头、不给落点的数据，播放器等数据，两边互等卡死
-                if playbackIsActive {
+                if playbackIsActive, pipItemID == nil {
                     DDNowPlaying.note(id, pos, owner: playbackID)
                     let now = p.currentTime().seconds
                     if now.isFinite { DYStreamStore.shared.setPlayhead(id, now) }
                 }
                 dmClock.sync(pos, playing: isPlaying && p.rate > 0 && !seeking, rate: Double(playRate))
-                refreshNowPlaying(pos)
+                if pipItemID == nil { refreshNowPlaying(pos) }
                 // 原生声音模式下每 0.25s 拉回锁定倍速（交给 seamAudio：能交接给独立引擎就不走会卡一下的原生变速）；
                 // engaged 模式下由 seamAudio 的 Soft PLL 维护速率
                 if seamAudio.mode == .fallbackAVPlayer, !rateBoost, p.rate > 0, p.rate != Float(effectiveRate), !AVPlayer.softRatePending {
@@ -2295,7 +2319,7 @@ struct PlayerPage: View {
                 }
                 if let d = p.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
                 // 头部缓存 → 在线流：提前预热，到点直接交接（不等 ended，避免尾部没数据干等）
-                if offlineContext?.localOnly != true, let h = headEndSeconds, h > 0, !continued {
+                if pipItemID == nil, offlineContext?.localOnly != true, let h = headEndSeconds, h > 0, !continued {
                     if nextPlayer == nil, t.seconds > h - 4 { primeContinuation() }
                     if t.seconds >= h - 0.12, let np = nextPlayer, np.currentItem?.status == .readyToPlay {
                         DispatchQueue.main.async { if !continued { handOver(to: np, from: p, at: h, primed: true) } }
@@ -2314,11 +2338,30 @@ struct PlayerPage: View {
                 }
             }
         }
+        installEndObserver(p)
+    }
+
+    /// 结束处理。画中画 / 后台里不换页（换页就换播放器，PiP 绑定的画面层会被收走只剩声音），
+    /// 改成在同一个播放器上换片源，画面和声音一起接下一首。
+    private func installEndObserver(_ p: AVPlayer) {
+        if let o = endObserver { NotificationCenter.default.removeObserver(o); endObserver = nil }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
                                                              object: p.currentItem, queue: .main) { _ in
             MainActor.assumeIsolated {
                 guard canControlPlayback, isPlaying, player === p else { return }
-                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(onEnded != nil) active=\(playbackIsActive)")
+                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(onEnded != nil) active=\(playbackIsActive) pip=\(inPictureInPicture)")
+                if inPictureInPicture {
+                    // 画中画里换片源接着放（不换页）；后面不是普通视频（直播 / 图集 / 到底了）
+                    // 就让这一条循环，绝不切页——切页会把 PiP 的画面层带走，只剩声音。
+                    if pipAdvance() { return }
+                    p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                        DispatchQueue.main.async {
+                            guard canControlPlayback, isPlaying, player === p else { return }
+                            p.rate = Float(effectiveRate)
+                        }
+                    }
+                    return
+                }
                 if offlineContext?.localOnly != true, continueFromRemote(p) { return }
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
@@ -2339,6 +2382,44 @@ struct PlayerPage: View {
                 }
             }
         }
+    }
+
+    /// 画中画 / 后台
+    private var inPictureInPicture: Bool {
+        pictureInPicture.active || pictureInPicture.starting || UIApplication.shared.applicationState != .active
+    }
+
+    /// 画中画里播完：在同一个 AVPlayer 上 replaceCurrentItem，不换页、不换画面层。
+    /// 页面 UI（标题、点赞）留在后台也不再刷新，回前台由分页器接管。
+    @discardableResult
+    private func pipAdvance() -> Bool {
+        guard onEnded != nil, let nextOf = pipNext ?? pipNextEnv, vlc == nil, let p = player else { return false }
+        let curID = pipItemID ?? id
+        guard let next = nextOf(curID), let u = next.play.flatMap(URL.init(string:)) else { return false }
+        let item = AVPlayerItem(asset: DYStream.asset(u))
+        item.preferredForwardBufferDuration = 6
+        // 声音交回 AVPlayer：无缝引擎绑的是「这一条」的音频流，换片源后不跟。
+        // 交不回去（引擎直连模式）就先把引擎停掉，免得新旧两路声音叠在一起。
+        if !seamAudio.returnToNativeAudio(reason: "pip-next") { seamAudio.pause() }
+        // 原来那一条的接续播放器 / 秒开高清层都作废，别在新视频播到旧时间点时被接管
+        nextPlayer?.pause()
+        nextPlayer = nil
+        hdPlayer?.pause()
+        hdPlayer = nil
+        continued = false
+        rateBoost = false
+        p.replaceCurrentItem(with: item)
+        // 后台出声按用户的静音设置，不走「出声权」（那套只在前台分页器提交后放行）
+        p.isMuted = muted
+        p.play()
+        p.rate = Float(effectiveRate)
+        pipItemID = next.id
+        pipRestoreID = next.id
+        installEndObserver(p)
+        firstFrame = true
+        duration = next.duration
+        DYLiveModel.log("DDPIPNEXT \(curID.suffix(4))->\(next.id.suffix(4)) rate=\(p.rate)")
+        return true
     }
 
     private func teardownPlayerOnly() {

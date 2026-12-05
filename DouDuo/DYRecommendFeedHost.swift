@@ -79,6 +79,24 @@ extension DYRecommendFeedHost {
         if !DYPagerAdvance.request(from: from, to: to) { withAnimation { currentID = to } }
     }
 
+    /// 画中画 / 后台里连播要的下一条：只接普通视频（直播、图集另走一套），没有就返回 nil
+    func pipNextItem(after id: String) -> DYAweme? {
+        guard !feed.offlinePlayback else { return nil }
+        guard let i = feed.items.firstIndex(where: { $0.id == id }), i + 1 < feed.items.count else { return nil }
+        let next = feed.items[i + 1]
+        guard next.live == nil, next.images.isEmpty, next.play != nil else { return nil }
+        return next
+    }
+
+    /// 画中画里已经页内换过片源：回前台把分页器直接挪过去（不再播一遍滑动动画）
+    func adoptPiPAdvance(_ id: String) {
+        guard currentID != id else { return }
+        DYLiveModel.log("DDPIPADOPT \(id.suffix(4)) from=\(currentID?.suffix(4) ?? "-")")
+        showComments = false
+        withAnimation(.snappy(duration: 0.2)) { currentID = id }
+        scrollID = id
+    }
+
     func applyHashtagFilter() async {
         let previousID = currentID
         currentID = feed.applyHashtagFilter(currentID: currentID)
