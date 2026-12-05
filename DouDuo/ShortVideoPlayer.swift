@@ -545,6 +545,8 @@ struct PlayerPage: View {
     @State private var vlcDeadline: Task<Void, Never>?
     @State private var savedPlaybackStarted = false
     @State private var savedPlaybackCompleted = false
+    /// 这一条已经从头播到结尾：往回滑回来要「重播」，不能把结尾的进度当续播点记下来
+    @State private var finishedPlayback = false
     @State private var avRetried = false
     /// 首帧看门狗：接管起播后 800ms 没拿到像素帧（解码器解不动）→ 同一条换 VLC 软解，一条只降级一次
     @State private var ffWatch = DDFirstFrameWatch()
@@ -593,15 +595,33 @@ struct PlayerPage: View {
     private var initialResumePosition: Double? {
         guard let seconds = handoffPosition ?? resumePosition, seconds.isFinite,
               seconds > (offlineContext?.inLibrary == true ? 0 : 1) else { return nil }
+        // 记下来的进度已经在片尾（上一条是自然播完切走的）：从头重播，别一进来就落到结尾又自动跳走
+        if handoffPosition == nil {
+            let total = duration > 0 ? duration : knownDuration
+            if total > 0, seconds >= total - 1.0 { return nil }
+        }
         return seconds
     }
 
     private func savePosition(_ seconds: Double) {
         // 画中画里已经页内前进到别的视频：这里的进度不属于本页的 id，记了会串条
         guard pipItemID == nil else { return }
+        // 播完的那条记 0：滑回来从头播（记结尾会让页面一落地就结束、再被自动连播推走）
+        if finishedPlayback {
+            pendingOfflineSeek = nil
+            onSavePosition(0)
+            return
+        }
         // A restored video may be closed before AVPlayer lands on the saved frame.
         // Always preserve the intended position while that seek is in flight.
         onSavePosition(pendingOfflineSeek ?? seconds)
+    }
+
+    /// 这一条播到结尾了：立刻把「续播点」清成 0，并标记后续保存都按「看完了」处理
+    private func markFinished() {
+        finishedPlayback = true
+        pendingOfflineSeek = nil
+        if pipItemID == nil { onSavePosition(0) }
     }
 
     private func recordOfflinePosition(_ seconds: Double) {
@@ -965,6 +985,8 @@ struct PlayerPage: View {
             if active && (userPaused || !canControlPlayback) { return }
             if let v = vlc {
                 if active {
+                    // 播完又滑回来：先倒回开头再放，不然停在结尾、一播就又「结束」
+                    if finishedPlayback { finishedPlayback = false; v.seekTo(0); current = 0 }
                     v.mediaPlayer.audio?.isMuted = outMuted
                     v.resume()
                     isPlaying = true
@@ -976,6 +998,26 @@ struct PlayerPage: View {
             guard let p = player else { if active { setup() }; return }
             if active, p.currentItem == nil || p.currentItem?.status == .failed {
                 if offlineContext != nil { retryPlayback() } else { rebuild() }
+                return
+            }
+            // 这一条上回播到结尾就滑走了、现在又滑回来：播放头拨回开头再起播（从头重播）
+            if active, finishedPlayback, p.currentItem != nil {
+                finishedPlayback = false
+                isPlaying = true
+                p.pause()
+                seamAudio.prepareForSeek()
+                current = 0
+                lastTick = 0
+                dmClock.seek(0, playing: true, rate: Double(playRate))
+                DYLiveModel.log("DDREPLAY \(id.suffix(6)) from=\(String(format: "%.1f", p.currentTime().seconds))")
+                p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak p] _ in
+                    DispatchQueue.main.async {
+                        guard canControlPlayback, let p, self.player === p else { return }
+                        DDAudioSessionGate.ensureActive()
+                        seamAudio.didFinishVideoSeek(landedSeconds: 0, resumePlaying: isPlaying, rate: playRate, muted: outMuted)
+                        if isPlaying { p.playImmediately(atRate: playRate) }
+                    }
+                }
                 return
             }
             if active, shouldFastStart(p) {
@@ -2222,6 +2264,7 @@ struct PlayerPage: View {
         v.onEnd = { [weak v] in
             DispatchQueue.main.async {
                 guard let v, vlc === v, canControlPlayback, isPlaying else { return }
+                markFinished()
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
                 if let onEnded { onEnded() } else { v.seekTo(0); v.resume() }
@@ -2287,6 +2330,8 @@ struct PlayerPage: View {
             MainActor.assumeIsolated {
                 let pos = seamAudio.currentMediaTime ?? t.seconds
                 if !seeking && pendingOfflineSeek == nil { current = pos }
+                // 单条循环（没有下一条）会从 0 重来：撤掉结束标记，这一遍的进度照常记
+                if finishedPlayback, !seeking, pos < 1.0 { finishedPlayback = false }
                 if !firstFrame, t.seconds > 0.02 { firstFrame = true }
                 if pipItemID == nil { recordOfflinePosition(pos) }
                 if pipItemID == nil, p.rate > 0, t.seconds >= playbackRecordThreshold { noteSavedPlayback(completed: false) }
@@ -2363,6 +2408,7 @@ struct PlayerPage: View {
                     return
                 }
                 if offlineContext?.localOnly != true, continueFromRemote(p) { return }
+                markFinished()
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
                 if let onEnded {
