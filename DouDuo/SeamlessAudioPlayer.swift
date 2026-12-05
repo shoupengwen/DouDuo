@@ -600,6 +600,9 @@ final class DDSeamlessController {
         self.wantPlaying = isActive && isPlaying
         self.isMuted = muted
         self.mode = .preparing
+        // 页面重建后回到一条该播的视频（如滑回上一条从头重播）：同样是明确的播放意图。
+        // 系统中断遗留的门闩要在这里清掉，否则引擎起重播被拦，画面走、没声音。
+        if wantPlaying { DDAudioEngineHub.shared.noteExplicitPlaybackRequest() }
         #if DEBUG
         ddWrite("DDSEAM bind engine=\(useEngine) handoff=\(engineHandoff) rate=\(rate)")
         #endif
@@ -988,6 +991,10 @@ final class DDSeamlessController {
         guard mode == .engaged, let stream else { return }
         stream.seek(to: landedSeconds)
         if wantPlaying {
+            // 拖进度 / 回滑重播 / 循环回开头：这次起播是明确的播放意图。
+            // 系统中断留下的「不自动恢复」门闩不该把它吞掉——吞掉就是有画面没声音，
+            // 点一下暂停再播才出声（play() 里会清门闩，这里也得清）。
+            DDAudioEngineHub.shared.noteExplicitPlaybackRequest()
             startEngagedPlayback()
         }
     }
@@ -1054,12 +1061,26 @@ final class DDSeamlessController {
 
         feedTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            // 同步环先跑起来：seek 落点能不能立刻起播不确定，即便下面这一次判断早了，
+            // 0.18s 后 syncTick 也会把音频接上。以前只有走到最后才装同步环，
+            // 中途 return 就再没人补 → 画面走、没声音，点一下暂停才有。
+            self.startSyncLoop()
             // 先塞入开头 2 块再启动 playerNode
             await self.enqueueOneChunk(gen: gen, streamEpoch: streamEpoch)
             await self.enqueueOneChunk(gen: gen, streamEpoch: streamEpoch)
             guard self.bindGen == gen, self.wantPlaying,
                   DDAudioEngineHub.shared.activeOwner == self.ownerID else { return }
-            if self.shouldPlayAudioNow(), DDAudioEngineHub.shared.allowsAutomaticStart {
+            // 刚 seek 完画面可能还在缓冲（.waiting），此时 shouldPlayAudioNow() 还是 false。
+            // 以前直接跳过起播，画面却照样跑 → 一直没声音。等画面真走起来，最多 1s。
+            var waited: UInt64 = 0
+            while self.wantPlaying, !Task.isCancelled, self.bindGen == gen,
+                  !self.shouldPlayAudioNow(), waited < 1_000_000_000 {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+                waited += 40_000_000
+            }
+            guard self.bindGen == gen, self.wantPlaying,
+                  DDAudioEngineHub.shared.activeOwner == self.ownerID else { return }
+            if DDAudioEngineHub.shared.allowsAutomaticStart {
                 try? DDAudioEngineHub.shared.ensureRunning()
                 DDAudioEngineHub.shared.playerNode.play()
                 // 已缓冲就绪时等 TimePitch 前瞻窗口（~85ms）出声同刻再推进画面，消除起播 ~85ms 超前
