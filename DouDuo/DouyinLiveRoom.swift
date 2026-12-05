@@ -2843,6 +2843,10 @@ private struct DYLiveRoomPage: View {
 
     // MARK: - 预览态右侧操作列（与视频页 / 推荐里的直播卡同构）
 
+    /// 横屏矮屏：胶囊行距 / 内边距收紧，和视频页同一套量法（DDMediaRail.short*）
+    @Environment(\.verticalSizeClass) private var vSize
+    private var shortRail: Bool { vSize == .compact }
+
     /// 右边的让位：视频页在紧凑窗口把整列再左移 9pt，这里照抄，保证两页的右边缘重合。
     private var previewRailTrailing: CGFloat {
         DDMediaRail.trailing + (hSize == .compact ? 9 : 0)
@@ -2853,7 +2857,7 @@ private struct DYLiveRoomPage: View {
     /// 从推荐切到直播频道，胶囊、「更多」、清屏键都停在原来的位置。
     private var previewRailColumn: some View {
         VStack(spacing: theme.media.actionGroupSpacing) {
-            VStack(spacing: DDMediaRail.spacing) {
+            VStack(spacing: DDMediaRail.spacing(short: shortRail)) {
                 previewRailIcon(identifier: "live.room.fill",
                                 label: model.fillScreen ? "还原画面" : "铺满全屏") {
                     withAnimation(.easeInOut(duration: 0.2)) { model.fillScreen.toggle() }
@@ -2872,7 +2876,7 @@ private struct DYLiveRoomPage: View {
                         .foregroundStyle(foreground)
                 }
             }
-            .padding(.vertical, DDMediaRail.verticalPadding)
+            .padding(.vertical, DDMediaRail.verticalPadding(short: shortRail))
             .frame(width: DDMediaRail.width(compact: hSize == .compact))
             .ddMediaGlassCapsule()
             .frame(width: DDMediaRail.columnWidth)

@@ -165,6 +165,14 @@ enum DDMediaRail {
     static let plainItemHeight: CGFloat = 36
     static let spacing: CGFloat = 2
     static let verticalPadding: CGFloat = 8
+    /// 横屏矮屏（折叠屏外屏横放等）：行距 / 竖向内边距 / 带数字行高一起收紧，整列不顶出屏幕上沿。
+    /// 量法照原版 2.0.5 的 DYRailCapsule：行距 2→4、内边距 8→6、行高 50→46。
+    static let shortSpacing: CGFloat = 4
+    static let shortVerticalPadding: CGFloat = 6
+    static let shortTextItemHeight: CGFloat = 46
+    static func spacing(short: Bool) -> CGFloat { short ? shortSpacing : spacing }
+    static func verticalPadding(short: Bool) -> CGFloat { short ? shortVerticalPadding : verticalPadding }
+    static func textItemHeight(short: Bool) -> CGFloat { short ? shortTextItemHeight : 50 }
     /// 右边距，与视频页底部 HStack 的水平内边距同值
     static let trailing: CGFloat = 12
     /// 左下文案的左内边距

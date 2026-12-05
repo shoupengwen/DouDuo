@@ -1835,6 +1835,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var myUser: DYUser?
     @State private var authorTarget: DYAweme.Author?
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @State private var showMessages = false
     /// 从模块菜单「我的」打开信息页时直接停在「我的」
     @State private var messagesStartOnMine = false
@@ -2516,7 +2517,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// The selector and current video actions share the same outer-column geometry.
     /// Empty and live pages reserve the same slots, so changing modules never moves the selector.
     private func rootActionRail(_ entry: DYFeedRailEntry?, selector: Bool) -> some View {
-        let groupHeight = 3 * CGFloat(50) + 44 + 3 * theme.media.actionItemSpacing + 16
+        // 横屏矮屏时胶囊的行高 / 行距已收紧（见 DDMediaRail.short*），占位高度跟着算，否则整列算高了会顶出屏幕
+        let short = vSize == .compact
+        let groupHeight = 3 * DDMediaRail.textItemHeight(short: short) + 44 + 3 * (short ? DDMediaRail.shortSpacing : theme.media.actionItemSpacing) + (short ? 12 : 16)
         let railHeight = 50 + theme.media.actionGroupSpacing + groupHeight + theme.media.actionGroupSpacing + 50
         return DYAdaptiveActionRail { edge in
             // Read the current container's inset before expanding into the outer column.
@@ -4049,8 +4052,16 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var railWidth: CGFloat { DDMediaRail.width(compact: hSize == .compact) }
     private var actionColumnWidth: CGFloat { DDMediaRail.columnWidth }
+    /// 横屏矮屏（外屏横放等）：行距 / 内边距 / 行高收紧，整列不顶出屏幕上沿
+    private var short: Bool { vSize == .compact }
+    /// 右侧按钮列离底部的额外抬起：横屏矮屏只留一点，否则整列顶出屏幕上沿
+    private var actionsLift: CGFloat {
+        guard item.images.isEmpty else { return 0 }
+        return short ? 8 : 56
+    }
     private var chromeSidePadding: CGFloat { 12 }
     // Full-bleed ancestors may report zero safe-area insets. Read the app's
     // foreground key window as a fallback, never a guessed device/rail width.
@@ -4210,7 +4221,7 @@ struct DYUpstreamVideoPage: View {
                             opticalLeadingInset: theme.media.expandedRailOpticalInset))
                         .modifier(DYRailReservedNudge())
                         .offset(x: hSize == .compact ? -9 : 0)
-                        .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                        .padding(.bottom, actionsLift)
                 }
                 .padding(.horizontal, chromeSidePadding)
                 .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24))
@@ -4339,7 +4350,7 @@ struct DYUpstreamVideoPage: View {
                 actions(fg)
                     .fixedSize()
                     .modifier(DYRailReservedNudge(railEdge: edge))
-                    .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                    .padding(.bottom, actionsLift)
             }
         }
         .padding(.horizontal, hSize == .compact ? 9 : 0)
@@ -4369,7 +4380,7 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityLabel("返回上一层")
                 .accessibilityIdentifier(backIdentifier)
             }
-            VStack(spacing: theme.media.actionItemSpacing) {
+            VStack(spacing: short ? DDMediaRail.shortSpacing : theme.media.actionItemSpacing) {
                 railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                          tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
                 railItem("ellipsis.bubble", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", onComments)
@@ -4392,7 +4403,7 @@ struct DYUpstreamVideoPage: View {
                     railItem("eye.slash", "", tint: fg, "douyin.cleanScreen", toggleCleanScreen)
                 }
             }
-            .padding(.vertical, DDMediaRail.verticalPadding)
+            .padding(.vertical, DDMediaRail.verticalPadding(short: short))
             .frame(width: railWidth)
             .ddMediaGlassCapsule()
             .frame(width: actionColumnWidth)
@@ -4427,7 +4438,8 @@ struct DYUpstreamVideoPage: View {
             }
             // 有数字的按钮：图标 34 + 间隙 2 + 文字；没数字的（搜索/铺满）去掉文字那一截，只留图标高度，
             // 这样图标到相邻按钮的距离，和「图标—文字」之间的距离一致，不再多出一块空白
-            .frame(width: railWidth, height: text.isEmpty ? 36 : 50, alignment: .top)
+            .frame(width: railWidth, height: text.isEmpty ? DDMediaRail.plainItemHeight : DDMediaRail.textItemHeight(short: short),
+                   alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

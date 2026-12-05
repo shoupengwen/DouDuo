@@ -88,6 +88,9 @@ struct DYFeedLivePage: View {
     @Environment(\.duoCleanScreen) private var cleanScreen
     @Environment(\.duoCleanScreenToggle) private var toggleCleanScreen
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+    /// 横屏矮屏：胶囊行距 / 内边距收紧，和视频页同一套量法
+    private var short: Bool { vSize == .compact }
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -98,10 +101,8 @@ struct DYFeedLivePage: View {
             if isCurrent {
                 GeometryReader { g in
                     let mode: ContentMode = live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
-                    if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
-                        Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
-                            .frame(width: g.size.width, height: g.size.height).clipped()
-                    } else if let cover = live.cover, let url = URL(string: cover) {
+                    // 不再先闪一张预截画面：划动时就提前连上了，直接出直播
+                    if let cover = live.cover, let url = URL(string: cover) {
                         CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: mode) }
                             placeholder: { Color.black }
                             .frame(width: g.size.width, height: g.size.height).clipped()
@@ -212,6 +213,18 @@ struct DYFeedLivePage: View {
         .ignoresSafeArea()
         .onAppear { if isCurrent { startIfAllowed() } }
         .onChange(of: isCurrent) { _, cur in cur ? startIfAllowed() : stop() }
+        // 上划回桌面 / 下拉控制中心那一刻就静音：等到退到后台再停播，退出动画期间声音还在响
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            guard started else { return }
+            restoreTask?.cancel(); restoreTask = nil
+            DYFeedLiveWarm.silenceNow(warm?.controller ?? player)
+            DYLiveModel.log("DDFEEDLIVE resign-mute room=\(live.roomID.suffix(6))")
+        }
+        // 只是下拉了控制中心又回来（没进后台、没停播）：把声音还回来
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard started, isCurrent, !muted else { return }
+            unmuteSoon(warm?.controller ?? player)
+        }
         // 出声权由分页器统一交接（DDAudioFloor）：抬手撤权立刻静音；只有明确的回弹 / 取消才把声音还回来
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
             guard started, !DYFeedLiveWarm.plain else { return }
@@ -261,7 +274,7 @@ struct DYFeedLivePage: View {
     }
 
     private var capsule: some View {
-        VStack(spacing: DDMediaRail.spacing) {
+        VStack(spacing: DDMediaRail.spacing(short: short)) {
             railIcon(identifier: "douyin.feed.live.fill",
                      label: fillScreen ? "还原画面" : "铺满全屏") {
                 fillScreen.toggle()
@@ -280,7 +293,7 @@ struct DYFeedLivePage: View {
                     .foregroundStyle(fg)
             }
         }
-        .padding(.vertical, DDMediaRail.verticalPadding)
+        .padding(.vertical, DDMediaRail.verticalPadding(short: short))
         .frame(width: DDMediaRail.width(compact: hSize == .compact))
         .ddMediaGlassCapsule()
         .frame(width: DDMediaRail.columnWidth)
@@ -375,13 +388,18 @@ struct DYFeedLivePage: View {
             started = true
             failed = false
             shownAt = CACurrentMediaTime()
-            // 预热时是音量 0、没静音：直接把音量拉回来，声音立刻有（不走取消静音，那会重启音频输出）
-            // 只有拿到出声权（分页器已提交到这一页）才拉音量；预热可以提前，出声不行
-            let token = muted ? nil : DDAudioFloor.token(item.id)
-            h.controller.outputMuted = token == nil
-            if token == nil { h.controller.mediaPlayer.audio?.isMuted = true }
-            h.controller.mediaPlayer.audio?.volume = token == nil ? 0 : 100
-            if let token { noteGranted(h.controller, token: token) }
+            // 划动时才连的那一路：已经停在这一页了，按静音设置直接出声
+            if DYFeedLiveWarm.plain {
+                h.controller.outputMuted = muted
+                h.controller.mediaPlayer.audio?.isMuted = muted
+                h.controller.mediaPlayer.audio?.volume = muted ? 0 : 100
+            } else {
+                let token = muted ? nil : DDAudioFloor.token(item.id)
+                h.controller.outputMuted = token == nil
+                if token == nil { h.controller.mediaPlayer.audio?.isMuted = true }
+                h.controller.mediaPlayer.audio?.volume = token == nil ? 0 : 100
+                if let token { noteGranted(h.controller, token: token) }
+            }
             h.controller.onError = {
                 Task { @MainActor in
                     // 预热那一路断了：丢掉它，走现连
@@ -405,6 +423,8 @@ struct DYFeedLivePage: View {
         DYFeedLiveWarm.cancelPendingStop(player)
         if DYFeedLiveWarm.plain {
             player.outputMuted = muted
+            // 离开 / 退出时静音过（silenceNow 把音量拉到 0），重新开播要拉回来
+            if !muted { unmuteSoon(player) }
         } else {
             let token = muted ? nil : DDAudioFloor.token(item.id)
             player.outputMuted = token == nil
@@ -459,6 +479,24 @@ struct DYFeedLivePage: View {
         // 先静音、0.6 秒后再停播：别跟下一条视频开播撞在同一刻（见 DYFeedLiveWarm.stopDelay）
         if let w = warm { warm = nil; DYFeedLiveWarm.disposeLater(w); return }
         DYFeedLiveWarm.stopLater(player)
+    }
+
+    /// 静音过的这一路重新出声：音频输出建好前设音量无效，前 3 秒盯着拉回来（离开 / 退到后台立刻停手）
+    private func unmuteSoon(_ c: VLCPlayerController) {
+        restoreTask?.cancel()
+        c.outputMuted = false
+        restoreTask = Task { @MainActor [weak c] in
+            for _ in 0..<30 {
+                guard !Task.isCancelled, let c, !muted, started, isCurrent,
+                      UIApplication.shared.applicationState == .active,
+                      c === (warm?.controller ?? player) else { return }
+                if let a = c.mediaPlayer.audio {
+                    if a.isMuted { a.isMuted = false }
+                    if a.volume == 0 { a.volume = 100 }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     /// 离开时把音量拉到了 0：重新开播后音频输出建好前设音量无效，前 3 秒盯着拉回 100。
