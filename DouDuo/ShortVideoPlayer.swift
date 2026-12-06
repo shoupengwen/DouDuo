@@ -547,6 +547,8 @@ struct PlayerPage: View {
     @State private var savedPlaybackCompleted = false
     /// 这一条已经从头播到结尾：往回滑回来要「重播」，不能把结尾的进度当续播点记下来
     @State private var finishedPlayback = false
+    /// 出声权交接的 1 秒静默窗过了以后，补一次还声（见 scheduleFloorSettle）
+    @State private var floorSettleTask: Task<Void, Never>?
     @State private var avRetried = false
     /// 首帧看门狗：接管起播后 800ms 没拿到像素帧（解码器解不动）→ 同一条换 VLC 软解，一条只降级一次
     @State private var ffWatch = DDFirstFrameWatch()
@@ -977,17 +979,25 @@ struct PlayerPage: View {
                 savedPlaybackStarted = false
                 vlcDeadline?.cancel()
                 vlcDeadline = nil
+                floorSettleTask?.cancel()
+                floorSettleTask = nil
             }
             if !active { lockedBoost = false; videoScale = DYVideoFit.releasedScale }   // 滑走就解锁：只锁「当前这条」
             if active { bindRemote() }
+            // 刚滑回来可能还落在「上一页交权后的 1 秒静默窗」里（DDAudioFloor.raceGuard）：
+            // 那一刻 outMuted 为 true，起播就把声音压住，之后没人再解 → 有画面没声音。
+            // 窗口一过按当前状态补一次还声。
+            if active { scheduleFloorSettle() }
             // Returning from a search result is not a request to play a video
             // the user paused before opening search.
             if active && (userPaused || !canControlPlayback) { return }
             if let v = vlc {
                 if active {
                     // 播完又滑回来：先倒回开头再放，不然停在结尾、一播就又「结束」
+                    let replaying = finishedPlayback
                     if finishedPlayback { finishedPlayback = false; v.seekTo(0); current = 0 }
-                    v.mediaPlayer.audio?.isMuted = outMuted
+                    // 重播是用户明确回到这条：只看手动静音，别让交接的 1 秒静默窗把它压掉
+                    v.mediaPlayer.audio?.isMuted = replaying ? muted : outMuted
                     v.resume()
                     isPlaying = true
                     watchVLC(v)
@@ -1005,16 +1015,21 @@ struct PlayerPage: View {
                 finishedPlayback = false
                 isPlaying = true
                 p.pause()
+                // 滑走那一刻 setActive(false) 把 AVPlayer 静音了；原生声音通路（fallback）下
+                // 重播必须自己把这层静音撤掉，否则引擎不出声、原生音轨也还是哑的
+                p.isMuted = seamAudio.mode == .noAudio || muted
                 seamAudio.prepareForSeek()
                 current = 0
                 lastTick = 0
                 dmClock.seek(0, playing: true, rate: Double(playRate))
-                DYLiveModel.log("DDREPLAY \(id.suffix(6)) from=\(String(format: "%.1f", p.currentTime().seconds))")
+                DYLiveModel.log("DDREPLAY \(id.suffix(6)) from=\(String(format: "%.1f", p.currentTime().seconds)) muted=\(outMuted) may=\(DDAudioFloor.may(id)) seam=\(seamAudio.isEngaged) userPaused=\(userPaused)")
                 p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak p] _ in
                     DispatchQueue.main.async {
                         guard canControlPlayback, let p, self.player === p else { return }
                         DDAudioSessionGate.ensureActive()
-                        seamAudio.didFinishVideoSeek(landedSeconds: 0, resumePlaying: isPlaying, rate: playRate, muted: outMuted)
+                        // 重播按「用户手动静音」算：这一页已经被分页器定为当前页，
+                        // 交接静默窗不该再压它（压了就永久无声，得点一下暂停才解）
+                        seamAudio.didFinishVideoSeek(landedSeconds: 0, resumePlaying: isPlaying, rate: playRate, muted: muted)
                         if isPlaying { p.playImmediately(atRate: playRate) }
                     }
                 }
@@ -1521,7 +1536,10 @@ struct PlayerPage: View {
             }
         }
         let nativeAudio = DYAutoPiP.bindsNativeAudio(preference: autoPiP, cleanScreen: cleanScreen)
-        seamAudio.bind(player: p, initialPosition: initialPos, isActive: active, isPlaying: playing, rate: playRate, muted: outMuted,
+        // 这一页要播时按手动静音算；交接静默窗（DDAudioFloor.raceGuard）只用来挡「刚交出去的那页」，
+        // 不能把已经定为当前页的起播压成静音（重建后滑回来就会「有画面没声音」）
+        seamAudio.bind(player: p, initialPosition: initialPos, isActive: active, isPlaying: playing, rate: playRate,
+                       muted: active ? muted : outMuted,
                        useEngine: !nativeAudio && DDSeamlessController.engineWanted,
                        engineHandoff: !nativeAudio && DDSeamlessController.handoffWanted)
     }
@@ -1932,6 +1950,8 @@ struct PlayerPage: View {
             player?.isMuted = true
             vlc?.mediaPlayer.audio?.isMuted = true
             DDAudioFloor.noteRevoked(id, engine: vlc != nil ? "vlc" : (seamAudio.isEngaged ? "engine" : "av"))
+            // 这次静音可能只是被交接的 1 秒静默窗挡的（不是真的没权）：窗口过了要还声
+            scheduleFloorSettle()
             return
         }
         guard playbackIsActive, isPlaying, !userPaused, !muted else { return }
@@ -1941,6 +1961,29 @@ struct PlayerPage: View {
             if seamAudio.mode == .fallbackAVPlayer { player?.isMuted = false }
         }
         noteAudioGrant()
+    }
+
+    /// 刚回到这一页时，DDAudioFloor 可能还在「交权后 1 秒静默窗」内：`may(id) == false`，
+    /// 于是 `outMuted` 为 true，起播就把音频静音了。窗口过后没有任何事件会再把声音解开
+    /// （用户看到的「重播有画面没声音，点一下暂停才有」就是这么来的）。
+    /// 这里等窗口过去再按当前状态还一次声；期间滑走 / 暂停 / 静音都不动。
+    private func scheduleFloorSettle() {
+        guard !DDAudioFloor.may(id) else { return }
+        floorSettleTask?.cancel()
+        floorSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(DDAudioFloor.raceGuard + 0.08))
+            guard !Task.isCancelled, isActive, playbackIsActive, isPlaying, !userPaused, !muted,
+                  DDAudioFloor.may(id) else { return }
+            if let v = vlc {
+                v.mediaPlayer.audio?.isMuted = false
+                v.outputMuted = false
+            } else {
+                seamAudio.setMuted(false)
+                if seamAudio.mode == .fallbackAVPlayer { player?.isMuted = false }
+            }
+            DYLiveModel.log("DDFLOOR settle-unmute id=\(id.suffix(6)) seam=\(seamAudio.isEngaged)")
+            noteAudioGrant()
+        }
     }
 
     /// 拿到权、出声指令已下：交给 DDAudioFloor 轮询「真的在往外送声音」再记一笔（指令 ≠ 耳朵听见）
